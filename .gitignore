@@ -16,6 +16,8 @@ venv/
 node_modules/
 dist/
 coverage/
+.vite/
+*.tsbuildinfo
 
 # IDE / OS
 .idea/
