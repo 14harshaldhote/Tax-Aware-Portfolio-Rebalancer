@@ -23,6 +23,7 @@ import com.taxaware.rebalancer.trade.TradeDtos.SellPreview;
 import com.taxaware.rebalancer.trade.TradeDtos.SellRequest;
 import com.taxaware.rebalancer.trade.TradeDtos.SellResult;
 import com.taxaware.rebalancer.trade.TradeDtos.TradeView;
+import com.taxaware.rebalancer.washsale.WashSaleService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -49,10 +50,11 @@ public class TradeService {
     private final InstrumentRepository instruments;
     private final PricingService pricing;
     private final LotSelectors selectors;
+    private final WashSaleService washSales;
 
     public TradeService(PortfolioRepository portfolios, TaxLotRepository lots, TradeRepository trades,
                         LotClosureRepository closures, InstrumentRepository instruments, PricingService pricing,
-                        LotSelectors selectors) {
+                        LotSelectors selectors, WashSaleService washSales) {
         this.portfolios = portfolios;
         this.lots = lots;
         this.trades = trades;
@@ -60,6 +62,7 @@ public class TradeService {
         this.instruments = instruments;
         this.pricing = pricing;
         this.selectors = selectors;
+        this.washSales = washSales;
     }
 
     /** Compare what the same sale realises under every lot method, without changing anything. */
@@ -87,6 +90,13 @@ public class TradeService {
         List<LotAllocation> allocations = selectors.forMethod(method)
                 .select(lots.findOpenLots(portfolioId, request.securityId()), request.quantity());
         SaleOutcome outcome = outcome(portfolio, method, allocations, price);
+        boolean realisesLoss = outcome.realizedShortTerm().add(outcome.realizedLongTerm()).signum() < 0;
+        if (reason == TradeReason.HARVEST && realisesLoss) {
+            washSales.recentPurchase(portfolioId, instrument, price.date()).ifPresent(bought -> {
+                throw new BusinessRuleException("Wash sale: " + instrument.getTicker() + " (or a substantially "
+                        + "identical security) was bought on " + bought + ", within 30 days; the loss would be disallowed");
+            });
+        }
 
         Trade trade = trades.save(new Trade(portfolioId, instrument, TradeSide.SELL, request.quantity(),
                 price.close(), price.date(), reason, null));
@@ -97,6 +107,9 @@ public class TradeService {
                     gain(lot, a.quantity(), price.close()), TaxTerm.of(lot.getAcquiredOn(), price.date())));
         }
         portfolio.addCash(outcome.proceeds());
+        if (realisesLoss) {
+            washSales.restrictAfterLoss(portfolioId, instrument, price.date());
+        }
 
         log.info("SELL portfolio={} ticker={} qty={} method={} realisedST={} realisedLT={}", portfolioId,
                 instrument.getTicker(), request.quantity(), method, outcome.realizedShortTerm(),
@@ -116,6 +129,10 @@ public class TradeService {
         if (cost.compareTo(portfolio.getCash()) > 0) {
             throw new BusinessRuleException("Insufficient cash: need " + cost + ", have " + portfolio.getCash());
         }
+        washSales.restrictedUntil(portfolioId, instrument, price.date()).ifPresent(until -> {
+            throw new BusinessRuleException("Wash-sale restriction: " + instrument.getTicker()
+                    + " cannot be bought until after " + until);
+        });
         TradeReason reason = request.reason() != null ? request.reason() : TradeReason.MANUAL;
 
         Trade trade = trades.save(new Trade(portfolioId, instrument, TradeSide.BUY, quantity, price.close(),

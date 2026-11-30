@@ -1,0 +1,70 @@
+package com.taxaware.rebalancer.quant;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.taxaware.rebalancer.common.NotFoundException;
+import com.taxaware.rebalancer.quant.QuantDtos.HarvestScan;
+import com.taxaware.rebalancer.quant.QuantDtos.PortfolioRequest;
+import com.taxaware.rebalancer.quant.QuantDtos.TrackingError;
+import com.taxaware.rebalancer.quant.QuantDtos.TrackingErrorRequest;
+import java.time.Duration;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+/**
+ * HTTP client for the internal quant engine. Spring never re-implements the maths; it asks.
+ * Timeouts are explicit so a slow solve cannot hang an API thread forever.
+ */
+@Component
+public class QuantClient {
+
+    private final RestClient http;
+
+    @Autowired
+    public QuantClient(RestClient.Builder builder, ObjectMapper objectMapper,
+                       @Value("${quant.base-url}") String baseUrl, @Value("${quant.timeout:30s}") Duration timeout) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout((int) Duration.ofSeconds(3).toMillis());
+        factory.setReadTimeout((int) timeout.toMillis());
+        this.http = snakeCase(builder, objectMapper).baseUrl(baseUrl).requestFactory(factory).build();
+    }
+
+    /** Python speaks snake_case JSON; convert at this boundary only. */
+    static RestClient.Builder snakeCase(RestClient.Builder builder, ObjectMapper objectMapper) {
+        ObjectMapper snake = objectMapper.copy().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+        return builder.messageConverters(converters -> {
+            converters.removeIf(c -> c instanceof MappingJackson2HttpMessageConverter);
+            converters.addFirst(new MappingJackson2HttpMessageConverter(snake));
+        });
+    }
+
+    /** For tests: use a pre-built client (e.g. bound to MockRestServiceServer). */
+    QuantClient(RestClient http) {
+        this.http = http;
+    }
+
+    public HarvestScan harvestScan(long portfolioId) {
+        return post("/harvest/scan", new PortfolioRequest(portfolioId, null), HarvestScan.class);
+    }
+
+    public TrackingError trackingError(long portfolioId, Map<Long, Double> weights) {
+        return post("/risk/tracking-error", new TrackingErrorRequest(portfolioId, null, weights), TrackingError.class);
+    }
+
+    private <T> T post(String path, Object body, Class<T> type) {
+        return http.post().uri(path).body(body).retrieve()
+                .onStatus(s -> s.value() == HttpStatus.NOT_FOUND.value(), (req, res) -> {
+                    throw new NotFoundException("Quant engine: " + path + " returned 404");
+                })
+                .onStatus(s -> s.isError(), (req, res) -> {
+                    throw new QuantEngineException("Quant engine " + path + " failed with " + res.getStatusCode());
+                })
+                .body(type);
+    }
+}

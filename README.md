@@ -83,3 +83,4 @@ cd quant && pytest
 | --- | --- | --- |
 | 1 | `feature/day1-foundation` | Layout, Compose, schema, Spring + FastAPI skeletons, seed data |
 | 2 | `feature/day2-lot-accounting` | Lot ledger: holdings, lots, FIFO/HIFO selectors, transactional buy/sell with lot closures |
+| 3 | `feature/day3-quant-risk-harvest` | Covariance, tracking error, harvest scan with correlated replacements, wash-sale enforcement |
