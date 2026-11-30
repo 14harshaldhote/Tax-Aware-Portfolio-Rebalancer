@@ -64,4 +64,45 @@ public final class QuantDtos {
                               BigDecimal totalHarvestableLoss,
                               BigDecimal totalTaxSaved) {
     }
+
+    public record OptimizeRequest(long portfolioId, LocalDate asOf, double lambdaTax, Double kappa,
+                                  Double gainBudget, Long runId) {
+    }
+
+    public record LotSale(long lotId, long securityId, String ticker, BigDecimal shares, BigDecimal price,
+                          BigDecimal costBasis, BigDecimal realizedGain, String term) {
+    }
+
+    public record Buy(long securityId, String ticker, BigDecimal shares, BigDecimal price, BigDecimal amount) {
+    }
+
+    /** A proposal from the optimizer. {@code estTaxCost} is signed: negative = lowers this year's tax. */
+    public record OptimizeResult(long portfolioId, LocalDate asOf, double lambdaTax, String status, String message,
+                                 double trackingErrorBefore, double trackingErrorAfter, BigDecimal estTaxCost,
+                                 BigDecimal realizedShortTerm, BigDecimal realizedLongTerm,
+                                 BigDecimal harvestedLosses, double turnover, BigDecimal cashAfter,
+                                 List<LotSale> sells, List<Buy> buys) {
+    }
+
+    public record FrontierRequest(long portfolioId, LocalDate asOf, List<Double> lambdas) {
+    }
+
+    public record FrontierPoint(double lambdaTax, double trackingError, BigDecimal estTaxCost,
+                                BigDecimal harvestedLosses, double turnover) {
+    }
+
+    public record Frontier(long portfolioId, LocalDate asOf, double trackingErrorNow, List<FrontierPoint> points) {
+    }
+
+    public record TransitionRequest(long portfolioId, LocalDate asOf, double annualGainBudget, int years,
+                                    double lambdaTax) {
+    }
+
+    public record TransitionYear(int year, LocalDate asOf, double trackingErrorBefore, double trackingErrorAfter,
+                                 BigDecimal realizedGain, BigDecimal estTaxCost, double turnover, int trades) {
+    }
+
+    public record TransitionPlan(long portfolioId, BigDecimal annualGainBudget, String assumption,
+                                 List<TransitionYear> years) {
+    }
 }

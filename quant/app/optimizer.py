@@ -1,0 +1,271 @@
+"""Tax-aware rebalancing optimizer.
+
+Decision variables (all as fractions of portfolio value V, which keeps the problem well scaled):
+    s_j  dollars sold from tax lot j   / V,   0 <= s_j <= market value of lot j / V
+    x_i  dollars bought of security i  / V,   x_i >= 0  (0 if restricted)
+
+New weights:  w = h - A s + x,   where h = current weights and A maps lots to their security.
+
+Objective:
+    (w - b)' Sigma (w - b)          tracking error squared: pulls toward the benchmark
+  + lambda * sum_j tau_j g_j s_j    tax cost: g_j = (P - basis)/P is the gain per dollar sold,
+                                    negative for a loss, so harvesting a loss is a reward
+  + kappa  * (sum s + sum x)        turnover penalty: no swarm of tiny trades
+
+Constraints:
+    cash after trades >= 0                       (sum x <= cash/V + sum s)
+    sum_j g_j s_j * V <= gain_budget  (optional) net realised gain cap, for transitions
+
+TE is quadratic and every other term is linear, so this is a convex QP with a single optimum.
+It is solved with cvxpy + Clarabel (both free): SciPy's general SLSQP stalled on this shape.
+
+Wash sales. Selling a lot at a loss and buying the same security (or its share-class twin) in the
+same rebalance would make the loss disallowed. A per-security "either harvest or buy" choice is
+combinatorial, so we solve twice: a relaxed pass decides, per security, whether it is mainly being
+harvested (then buys of it and its twins are forbidden) or bought (then its loss lots are frozen);
+the second pass solves with those rules. Securities bought in the last 30 days have their loss lots
+frozen from the start, and restricted securities cannot be bought.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
+
+import numpy as np
+import cvxpy as cp
+
+from app.harvest import Lot, Security, TaxSettings, term
+
+@dataclass
+class Problem:
+    security_ids: list[int]          # universe order; also the covariance order
+    prices: np.ndarray               # N
+    benchmark: np.ndarray            # N, sums to 1
+    cov: np.ndarray                  # N x N, annualised
+    lots: list[Lot]
+    cash: float
+    settings: TaxSettings
+    as_of: date
+    securities: dict[int, Security]
+    restricted_ids: set[int] = field(default_factory=set)      # cannot buy
+    recently_bought_ids: set[int] = field(default_factory=set)  # loss lots frozen (wash sale)
+
+
+@dataclass
+class Params:
+    lambda_tax: float = 1.0
+    kappa: float = 0.0005
+    gain_budget: float | None = None
+    min_trade: float = 50.0
+
+
+@dataclass
+class LotSale:
+    lot_id: int
+    security_id: int
+    ticker: str
+    shares: float
+    price: float
+    cost_basis: float
+    realized_gain: float
+    term: str
+
+
+@dataclass
+class Buy:
+    security_id: int
+    ticker: str
+    shares: float
+    price: float
+    amount: float
+
+
+@dataclass
+class Result:
+    status: str
+    message: str
+    tracking_error_before: float
+    tracking_error_after: float
+    est_tax_cost: float          # signed: negative means the trades lower this year's tax
+    realized_short_term: float
+    realized_long_term: float
+    harvested_losses: float
+    turnover: float              # (sells + buys) / V
+    cash_after: float
+    sells: list[LotSale]
+    buys: list[Buy]
+
+
+def _floor4(v: float) -> float:
+    return math.floor(v * 1e4) / 1e4
+
+
+def _te(active: np.ndarray, cov: np.ndarray) -> float:
+    return float(np.sqrt(max(active @ cov @ active, 0.0)))
+
+
+class _Model:
+    def __init__(self, p: Problem):
+        self.p = p
+        n, m = len(p.security_ids), len(p.lots)
+        self.n, self.m = n, m
+        index = {sid: i for i, sid in enumerate(p.security_ids)}
+        self.lot_sec = np.array([index[lot.security_id] for lot in p.lots], dtype=int)
+        self.lot_mv = np.array([lot.open_qty * p.prices[index[lot.security_id]] for lot in p.lots])
+        self.value = float(self.lot_mv.sum() + p.cash)
+        self.h = np.bincount(self.lot_sec, weights=self.lot_mv, minlength=n) / self.value
+        price_of_lot = p.prices[self.lot_sec]
+        self.gain_frac = np.array([(price_of_lot[j] - lot.cost_basis) / price_of_lot[j] for j, lot in enumerate(p.lots)])
+        self.terms = [term(lot.acquired_on, p.as_of) for lot in p.lots]
+        self.tau = np.array([p.settings.rate_short_term if t == "ST" else p.settings.rate_long_term for t in self.terms])
+        self.tax_per_dollar = self.tau * self.gain_frac
+        self.wash_key = [p.securities[sid].wash_key for sid in p.security_ids]
+        # Sigma = R R': TE^2 = ||R' a||^2, the form a conic solver expects. Tiny ridge for numerical safety.
+        self.cov_root = np.linalg.cholesky(p.cov + 1e-10 * np.eye(n))
+
+    def solve(self, params: Params, no_buy: np.ndarray, frozen_lot: np.ndarray) -> tuple[np.ndarray, str]:
+        """Solve the convex QP with cvxpy (Clarabel interior-point solver)."""
+        p, m, n = self.p, self.m, self.n
+        s = cp.Variable(m, nonneg=True)
+        x = cp.Variable(n, nonneg=True)
+        lot_matrix = np.zeros((n, m))
+        lot_matrix[self.lot_sec, np.arange(m)] = 1.0
+        active = self.h - lot_matrix @ s + x - p.benchmark
+        objective = (cp.sum_squares(self.cov_root.T @ active)
+                     + params.lambda_tax * (self.tax_per_dollar @ s)
+                     + params.kappa * (cp.sum(s) + cp.sum(x)))
+        constraints = [
+            s <= np.where(frozen_lot, 0.0, self.lot_mv / self.value),
+            x <= np.where(no_buy, 0.0, 1.0),
+            p.cash / self.value + cp.sum(s) - cp.sum(x) >= 0,
+        ]
+        if params.gain_budget is not None:
+            constraints.append(self.gain_frac @ s <= params.gain_budget / self.value)
+        problem = cp.Problem(cp.Minimize(objective), constraints)
+        problem.solve(solver=cp.CLARABEL)
+        if s.value is None or x.value is None:
+            raise RuntimeError(f"Optimizer failed: {problem.status}")
+        z = np.concatenate([np.clip(s.value, 0, None), np.clip(x.value, 0, None)])
+        return z, problem.status
+
+
+def optimize(problem: Problem, params: Params) -> Result:
+    model = _Model(problem)
+    n, m = model.n, model.m
+    sids = problem.security_ids
+
+    no_buy = np.array([sid in problem.restricted_ids for sid in sids])
+    restricted_keys = {problem.securities[s].wash_key for s in problem.restricted_ids if s in problem.securities}
+    no_buy |= np.array([k in restricted_keys for k in model.wash_key])
+    is_loss = model.gain_frac < 0
+    recent_keys = {problem.securities[s].wash_key for s in problem.recently_bought_ids if s in problem.securities}
+    frozen = is_loss & np.array([model.wash_key[model.lot_sec[j]] in recent_keys for j in range(m)])
+
+    # Pass 1: relaxed. Decide per security: harvest it, or buy it.
+    z1, _ = model.solve(params, no_buy, frozen)
+    loss_sold = np.bincount(model.lot_sec, weights=np.where(is_loss, z1[:m], 0.0), minlength=n)
+    bought = z1[m:]
+    harvested_keys = {model.wash_key[i] for i in range(n) if loss_sold[i] > bought[i] and loss_sold[i] > 1e-6}
+    no_buy2 = no_buy | np.array([k in harvested_keys for k in model.wash_key])
+    frozen2 = frozen | (is_loss & np.array([model.wash_key[model.lot_sec[j]] not in harvested_keys for j in range(m)]))
+
+    # Pass 2: final solve with the wash-sale rules fixed.
+    z, solver_status = model.solve(params, no_buy2, frozen2)
+
+    # Drop dust trades; they cost more in attention than they save.
+    min_w = params.min_trade / model.value
+    z = np.where(z < min_w, 0.0, z)
+    s, x = z[:m], z[m:]
+
+    b = problem.benchmark
+    te_before = _te(model.h - b, problem.cov)
+    w_after = model.h - np.bincount(model.lot_sec, weights=s, minlength=n) + x
+    te_after = _te(w_after - b, problem.cov)
+
+    sells: list[LotSale] = []
+    st = lt = harvested = 0.0
+    for j in np.nonzero(s)[0]:
+        lot = problem.lots[j]
+        price = float(problem.prices[model.lot_sec[j]])
+        shares = min(_floor4(s[j] * model.value / price), lot.open_qty)  # never round up past the lot
+        if shares <= 0:
+            continue
+        gain = round((price - lot.cost_basis) * shares, 2)
+        t = model.terms[j]
+        st, lt = (st + gain, lt) if t == "ST" else (st, lt + gain)
+        harvested += min(gain, 0.0)
+        sells.append(LotSale(lot.lot_id, lot.security_id, problem.securities[lot.security_id].ticker, shares,
+                             price, lot.cost_basis, gain, t))
+
+    # Buys are paid from cash plus sale proceeds; round shares down and scale so cash never goes negative.
+    available = problem.cash + sum(q.shares * q.price for q in sells)
+    wanted = x * model.value
+    scale = min(1.0, available / wanted.sum()) if wanted.sum() > 0 else 1.0
+    buys = []
+    for i in np.nonzero(x)[0]:
+        price = float(problem.prices[i])
+        shares = _floor4(wanted[i] * scale / price)
+        if shares > 0:
+            buys.append(Buy(sids[i], problem.securities[sids[i]].ticker, shares, price, round(shares * price, 2)))
+    tax = st * problem.settings.rate_short_term + lt * problem.settings.rate_long_term
+    cash_after = available - sum(bu.shares * bu.price for bu in buys)
+    return Result(
+        status="COMPLETED" if solver_status == "optimal" else "COMPLETED_WITH_WARNINGS",
+        message=f"solver status: {solver_status}",
+        tracking_error_before=round(te_before, 6),
+        tracking_error_after=round(te_after, 6),
+        est_tax_cost=round(tax, 2),
+        realized_short_term=round(st, 2),
+        realized_long_term=round(lt, 2),
+        harvested_losses=round(harvested, 2),
+        turnover=round(float(s.sum() + x.sum()), 6),
+        cash_after=round(cash_after, 2),
+        sells=sorted(sells, key=lambda q: (q.ticker, q.lot_id)),
+        buys=sorted(buys, key=lambda q: q.ticker),
+    )
+
+
+@dataclass
+class TransitionYear:
+    year: int
+    as_of: date
+    tracking_error_before: float
+    tracking_error_after: float
+    realized_gain: float
+    est_tax_cost: float
+    turnover: float
+    trades: int
+
+
+def transition(problem: Problem, params: Params, years: int) -> list[TransitionYear]:
+    """Plan a multi-year move into the index under a yearly net-gain budget.
+
+    Each year: optimise with the budget, apply the trades to a copy of the lots, then step one year.
+    Prices and covariance are held flat (a stated simplification: we plan the path, not forecast
+    markets). Lots age, so short-term lots become long-term and cheaper to sell.
+    """
+    plan = []
+    current = problem
+    for k in range(1, years + 1):
+        r = optimize(current, params)
+        plan.append(TransitionYear(k, current.as_of, r.tracking_error_before, r.tracking_error_after,
+                                   round(r.realized_short_term + r.realized_long_term, 2), r.est_tax_cost,
+                                   r.turnover, len(r.sells) + len(r.buys)))
+        current = _apply(current, r)
+    return plan
+
+
+def _apply(problem: Problem, result: Result) -> Problem:
+    sold: dict[int, float] = {}
+    for q in result.sells:
+        sold[q.lot_id] = sold.get(q.lot_id, 0.0) + q.shares
+    lots = [replace(lot, open_qty=lot.open_qty - sold.get(lot.lot_id, 0.0)) for lot in problem.lots]
+    lots = [lot for lot in lots if lot.open_qty > 1e-9]
+    next_id = -1 - len(problem.lots)
+    for q in result.buys:
+        lots.append(Lot(next_id, q.security_id, problem.as_of, q.shares, q.price))
+        next_id -= 1
+    return replace(problem, lots=lots, cash=result.cash_after, as_of=problem.as_of + timedelta(days=365),
+                   restricted_ids=set(), recently_bought_ids=set())

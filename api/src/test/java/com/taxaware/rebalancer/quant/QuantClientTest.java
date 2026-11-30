@@ -28,8 +28,8 @@ class QuantClientTest {
 
     @BeforeEach
     void setUp() {
-        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
-        RestClient.Builder builder = QuantClient.snakeCase(RestClient.builder(), mapper).baseUrl("http://quant");
+        QuantJson json = new QuantJson(new ObjectMapper().findAndRegisterModules());
+        RestClient.Builder builder = QuantClient.snakeCase(RestClient.builder(), json.mapper()).baseUrl("http://quant");
         server = MockRestServiceServer.bindTo(builder).build();
         client = new QuantClient(builder.build());
     }

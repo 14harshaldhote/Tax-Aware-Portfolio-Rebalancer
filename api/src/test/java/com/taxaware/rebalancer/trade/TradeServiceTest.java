@@ -65,8 +65,8 @@ class TradeServiceTest extends IntegrationTestBase {
     void previewShowsFifoRealisesAGainAndHifoALoss() {
         SellPreview preview = trades.previewSell(portfolioId, aapl, new BigDecimal("100"));
 
-        var fifo = preview.outcomes().stream().filter(o -> o.method() == LotMethod.FIFO).findFirst().orElseThrow();
-        var hifo = preview.outcomes().stream().filter(o -> o.method() == LotMethod.HIFO).findFirst().orElseThrow();
+        var fifo = preview.outcomes().stream().filter(o -> o.method().equals("FIFO")).findFirst().orElseThrow();
+        var hifo = preview.outcomes().stream().filter(o -> o.method().equals("HIFO")).findFirst().orElseThrow();
         assertThat(fifo.realizedLongTerm()).isEqualByComparingTo("4000");
         assertThat(fifo.estimatedTax()).isEqualByComparingTo("800");      // 4000 x 20%
         assertThat(hifo.realizedShortTerm()).isEqualByComparingTo("-2000");
@@ -80,7 +80,7 @@ class TradeServiceTest extends IntegrationTestBase {
                 new SellRequest(aapl, new BigDecimal("150"), null, TradeReason.HARVEST));
         em.flush(); // push JPA changes to the database so the SQL checks below can see them
 
-        assertThat(result.outcome().method()).isEqualTo(LotMethod.HIFO);
+        assertThat(result.outcome().method()).isEqualTo("HIFO");
         assertThat(result.outcome().realizedShortTerm()).isEqualByComparingTo("-2000");
         assertThat(result.outcome().realizedLongTerm()).isEqualByComparingTo("250");
         assertThat(result.cashAfter()).isEqualByComparingTo("28500");

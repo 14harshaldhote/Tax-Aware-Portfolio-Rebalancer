@@ -10,13 +10,13 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from app import db, harvest, repository, risk
+from app import db, harvest, optimizer, problem, repository, risk
 
 LOOKBACK_DAYS = 252  # one year of trading days for covariance and correlation
 
 app = FastAPI(
     title="Rebalancer Quant Engine",
-    version="0.2.0",
+    version="0.3.0",
     description="Risk, tax-loss harvesting and optimisation. Internal service: called by the Spring API only.",
 )
 
@@ -194,3 +194,158 @@ def correlated(security_id: int, top: int = 5) -> list[CorrelatedOut]:
     row = corr.loc[security_id].drop(security_id).sort_values(ascending=False).head(top)
     return [CorrelatedOut(security_id=int(k), ticker=secs[k].ticker, sector=secs[k].sector,
                           correlation=round(float(v), 4)) for k, v in row.items()]
+
+
+# ---------------------------------------------------------------- optimisation
+
+DEFAULT_LAMBDAS = [0.0, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0]
+
+
+class OptimizeRequest(PortfolioRequest):
+    lambda_tax: float = Field(0.05, ge=0, description="Weight on tax cost versus tracking error squared")
+    kappa: float | None = Field(None, ge=0, description="Turnover penalty per unit traded (default 0.0005)")
+    gain_budget: float | None = Field(None, description="Cap on net realised gains in dollars")
+    run_id: int | None = Field(None, description="If set, the result is saved to optimization_run")
+
+
+class LotSaleOut(BaseModel):
+    lot_id: int
+    security_id: int
+    ticker: str
+    shares: float
+    price: float
+    cost_basis: float
+    realized_gain: float
+    term: str
+
+
+class BuyOut(BaseModel):
+    security_id: int
+    ticker: str
+    shares: float
+    price: float
+    amount: float
+
+
+class OptimizeResponse(BaseModel):
+    portfolio_id: int
+    as_of: date
+    lambda_tax: float
+    status: str
+    message: str
+    tracking_error_before: float
+    tracking_error_after: float
+    est_tax_cost: float
+    realized_short_term: float
+    realized_long_term: float
+    harvested_losses: float
+    turnover: float
+    cash_after: float
+    sells: list[LotSaleOut]
+    buys: list[BuyOut]
+
+
+class FrontierRequest(PortfolioRequest):
+    lambdas: list[float] | None = None
+
+
+class FrontierPoint(BaseModel):
+    lambda_tax: float
+    tracking_error: float
+    est_tax_cost: float
+    harvested_losses: float
+    turnover: float
+
+
+class FrontierResponse(BaseModel):
+    portfolio_id: int
+    as_of: date
+    tracking_error_now: float
+    points: list[FrontierPoint]
+
+
+class TransitionRequest(PortfolioRequest):
+    annual_gain_budget: float = Field(..., ge=0, description="Net realised gains allowed per year, dollars")
+    years: int = Field(3, ge=1, le=10)
+    lambda_tax: float = Field(0.01, ge=0)
+
+
+class TransitionYearOut(BaseModel):
+    year: int
+    as_of: date
+    tracking_error_before: float
+    tracking_error_after: float
+    realized_gain: float
+    est_tax_cost: float
+    turnover: float
+    trades: int
+
+
+class TransitionResponse(BaseModel):
+    portfolio_id: int
+    annual_gain_budget: float
+    assumption: str
+    years: list[TransitionYearOut]
+
+
+def _build(conn, req: PortfolioRequest) -> optimizer.Problem:
+    try:
+        return problem.build(conn, req.portfolio_id, req.as_of)
+    except repository.NotFound as e:
+        raise _not_found(e) from e
+
+
+@app.post("/optimize", response_model=OptimizeResponse)
+def optimize(req: OptimizeRequest) -> OptimizeResponse:
+    """Propose trades that minimise tracking error squared + lambda x tax cost + kappa x turnover."""
+    engine = db.get_engine()
+    try:
+        with engine.connect() as conn:
+            prob = _build(conn, req)
+        kappa = req.kappa if req.kappa is not None else optimizer.Params.kappa
+        result = optimizer.optimize(prob, optimizer.Params(req.lambda_tax, kappa, req.gain_budget))
+    except Exception as e:
+        if req.run_id is not None:
+            with engine.begin() as conn:
+                repository.mark_run(conn, req.run_id, "FAILED", str(e)[:2000])
+        raise
+    response = OptimizeResponse(portfolio_id=req.portfolio_id, as_of=prob.as_of, lambda_tax=req.lambda_tax,
+                                **asdict(result))
+    if req.run_id is not None:
+        with engine.begin() as conn:
+            repository.save_run_result(conn, req.run_id, response.model_dump_json(), result.tracking_error_before,
+                                       result.tracking_error_after, result.est_tax_cost,
+                                       -min(result.est_tax_cost, 0.0))
+    return response
+
+
+@app.post("/optimize/frontier", response_model=FrontierResponse)
+def frontier(req: FrontierRequest) -> FrontierResponse:
+    """The tax-efficient frontier: tracking error against tax cost as lambda varies."""
+    with db.get_engine().connect() as conn:
+        prob = _build(conn, req)
+    points = []
+    te_now = None
+    for lam in req.lambdas or DEFAULT_LAMBDAS:
+        r = optimizer.optimize(prob, optimizer.Params(lambda_tax=lam))
+        te_now = r.tracking_error_before
+        points.append(FrontierPoint(lambda_tax=lam, tracking_error=r.tracking_error_after,
+                                    est_tax_cost=r.est_tax_cost, harvested_losses=r.harvested_losses,
+                                    turnover=r.turnover))
+    return FrontierResponse(portfolio_id=req.portfolio_id, as_of=prob.as_of, tracking_error_now=te_now or 0.0,
+                            points=points)
+
+
+@app.post("/transition", response_model=TransitionResponse)
+def transition(req: TransitionRequest) -> TransitionResponse:
+    """Plan a move into the index over several years, realising at most the budget in net gains each year."""
+    with db.get_engine().connect() as conn:
+        prob = _build(conn, req)
+    plan = optimizer.transition(prob, optimizer.Params(lambda_tax=req.lambda_tax, gain_budget=req.annual_gain_budget),
+                                req.years)
+    return TransitionResponse(
+        portfolio_id=req.portfolio_id,
+        annual_gain_budget=req.annual_gain_budget,
+        assumption="Prices and covariance held flat between years; lots age one year per step.",
+        years=[TransitionYearOut(**asdict(y)) for y in plan],
+    )
