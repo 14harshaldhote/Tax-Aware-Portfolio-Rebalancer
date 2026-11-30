@@ -32,6 +32,7 @@ services:
       SPRING_DATASOURCE_USERNAME: rebalancer
       SPRING_DATASOURCE_PASSWORD: rebalancer
       SPRING_DATA_REDIS_HOST: redis
+      QUANT_BASE_URL: http://quant:8000
     ports: ["8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }

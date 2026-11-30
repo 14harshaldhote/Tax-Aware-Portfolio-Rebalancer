@@ -27,3 +27,7 @@ management:
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+
+quant:
+  base-url: ${QUANT_BASE_URL:http://localhost:8000}
+  timeout: 30s
