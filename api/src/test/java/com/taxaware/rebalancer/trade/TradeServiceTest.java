@@ -120,7 +120,8 @@ class TradeServiceTest extends IntegrationTestBase {
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("Insufficient cash");
 
-        trades.sell(portfolioId, new SellRequest(aapl, new BigDecimal("10"), null, null)); // +1900 cash
+        // FIFO sells the $150 lot at a gain, so no wash-sale restriction is created. +1900 cash.
+        trades.sell(portfolioId, new SellRequest(aapl, new BigDecimal("10"), LotMethod.FIFO, null));
         var bought = trades.buy(portfolioId, new BuyRequest(aapl, new BigDecimal("5"), TradeReason.REPLACE));
         assertThat(bought.cost()).isEqualByComparingTo("950");
         assertThat(bought.cashAfter()).isEqualByComparingTo("950");
@@ -158,5 +159,53 @@ class TradeServiceTest extends IntegrationTestBase {
     private BigDecimal openQtySum() {
         return jdbc.queryForObject("SELECT SUM(open_qty) FROM tax_lot WHERE portfolio_id = ?", BigDecimal.class,
                 portfolioId);
+    }
+
+    @Test
+    void aLossSaleRestrictsBuyingTheSameSecurityFor30Days() {
+        trades.sell(portfolioId, new SellRequest(aapl, new BigDecimal("100"), LotMethod.HIFO, TradeReason.HARVEST));
+        em.flush();
+        assertThat(jdbc.queryForObject(
+                "SELECT until_date FROM restricted_security WHERE portfolio_id = ? AND security_id = ?",
+                java.time.LocalDate.class, portfolioId, aapl)).isEqualTo("2026-02-01");
+
+        assertThatThrownBy(() -> trades.buy(portfolioId, new BuyRequest(aapl, BigDecimal.ONE, TradeReason.REPLACE)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Wash-sale restriction");
+    }
+
+    @Test
+    void aGainSaleDoesNotRestrict() {
+        trades.sell(portfolioId, new SellRequest(aapl, new BigDecimal("100"), LotMethod.FIFO, null));
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM restricted_security WHERE portfolio_id = ?",
+                Integer.class, portfolioId)).isZero();
+    }
+
+    @Test
+    void harvestIsRefusedWhenTheSecurityWasBoughtInTheLast30Days() {
+        jdbc.update("""
+                INSERT INTO trade (portfolio_id, security_id, side, quantity, price, trade_date, reason)
+                VALUES (?, ?, 'BUY', 1, 200, DATE '2025-12-20', 'MANUAL')
+                """, portfolioId, aapl);
+        assertThatThrownBy(() -> trades.sell(portfolioId,
+                new SellRequest(aapl, new BigDecimal("100"), LotMethod.HIFO, TradeReason.HARVEST)))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Wash sale");
+    }
+
+    @Test
+    void harvestingOneShareClassRestrictsItsTwin() {
+        long googl = jdbc.queryForObject("SELECT id FROM security WHERE ticker = 'GOOGL'", Long.class);
+        long goog = jdbc.queryForObject("SELECT id FROM security WHERE ticker = 'GOOG'", Long.class);
+        jdbc.update("INSERT INTO price_daily VALUES (?, DATE '2026-01-02', 80, 80)", googl);
+        jdbc.update("""
+                INSERT INTO tax_lot (portfolio_id, security_id, acquired_on, quantity, open_qty, cost_basis_per_share)
+                VALUES (?, ?, DATE '2025-06-02', 10, 10, 100)
+                """, portfolioId, googl);
+        trades.sell(portfolioId, new SellRequest(googl, new BigDecimal("10"), null, TradeReason.HARVEST));
+        em.flush();
+        assertThat(jdbc.queryForList("SELECT security_id FROM restricted_security WHERE portfolio_id = ?",
+                Long.class, portfolioId)).containsExactlyInAnyOrder(googl, goog);
     }
 }
