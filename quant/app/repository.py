@@ -116,3 +116,19 @@ def current_weights(lots: list[Lot], prices: dict[int, float], cash: float) -> p
         values[lot.security_id] = values.get(lot.security_id, 0.0) + lot.open_qty * prices[lot.security_id]
     total = sum(values.values()) + cash
     return pd.Series({k: v / total for k, v in values.items()}, dtype=float) if total > 0 else pd.Series(dtype=float)
+
+
+def mark_run(conn: Connection, run_id: int, status: str, error: str | None = None) -> None:
+    conn.execute(text("UPDATE optimization_run SET status = :s, error = :e, "
+                      "completed_at = CASE WHEN :s IN ('COMPLETED', 'FAILED') THEN now() ELSE completed_at END "
+                      "WHERE id = :id"), {"s": status, "e": error, "id": run_id})
+
+
+def save_run_result(conn: Connection, run_id: int, result_json: str, te_before: float, te_after: float,
+                    tax_cost: float, tax_saved: float) -> None:
+    conn.execute(
+        text("UPDATE optimization_run SET status = 'COMPLETED', result = CAST(:r AS jsonb), "
+             "tracking_error_before = :tb, tracking_error_after = :ta, est_tax_cost = :tc, est_tax_saved = :ts, "
+             "completed_at = now(), error = NULL WHERE id = :id"),
+        {"r": result_json, "tb": te_before, "ta": te_after, "tc": tax_cost, "ts": tax_saved, "id": run_id},
+    )
