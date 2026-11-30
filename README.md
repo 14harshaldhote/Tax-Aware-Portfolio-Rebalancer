@@ -23,6 +23,41 @@ React dashboard ──REST+JWT──▶ Spring Boot API (Java 21) ◀──inter
 * **Events use Redis Streams** (instead of Kafka): Redis is already here for caching, and the
   volume is a few hundred events a night.
 
+### Events and the worker
+
+| Stream | From → to | Why |
+| --- | --- | --- |
+| `optimization.requested` | API → quant worker | Proposals are asynchronous: the API stores a PENDING run, returns 202, and the worker solves it |
+| `optimization.completed` | worker → API | Logged with the run id; the dashboard polls the run |
+| `prices.eod.loaded` | price job → API | Clears the cached backtests, whose answer depends on prices |
+| `trades.executed` | API → anyone | Published after an approval commits (audit, notifications) |
+
+Each reader uses a consumer group, so a crashed worker's message is handed out again
+(`XAUTOCLAIM`) and several workers share the load (`docker compose up --scale quant-worker=3`).
+Handling is idempotent because delivery is at-least-once.
+
+### Backtest and tax alpha
+
+`GET /api/v1/portfolios/{id}/backtest` starts two portfolios from the same cash in the benchmark
+and rebalances them monthly over the price history: a naive rebalancer (trims overweights FIFO,
+ignores tax) and the tax-aware optimizer. On the seeded data (2 years, λ = 1):
+
+| | Naive | Tax-aware |
+| --- | --- | --- |
+| Tax paid over the period | +$28,660 | −$59,860 (losses offset gains elsewhere) |
+| Tax if everything were sold at the end | $5,909 | $77,437 |
+| Realised tracking error | 0.25% | 2.44% |
+
+Tax alpha is **4.35% a year before liquidation, 0.84% after**. The gap is the honest lesson:
+harvesting mostly *defers* tax, because replacements are bought at lower prices. Results are
+cached in Redis for 12 hours or until new prices load.
+
+### Security
+
+`POST /api/v1/auth/login` returns a JWT (HS256, 8 hours); every other call needs it as a bearer
+token. One interceptor checks that the portfolio or run in the URL belongs to the caller, and
+answers 404 otherwise. Set `JWT_SECRET` outside local use.
+
 ## Repository layout
 
 | Path | What |
@@ -30,7 +65,8 @@ React dashboard ──REST+JWT──▶ Spring Boot API (Java 21) ◀──inter
 | `api/` | Spring Boot 3 service. Flyway migrations in `src/main/resources/db/migration`. |
 | `quant/` | FastAPI quant engine, synthetic price generator, seed and price-fetch scripts. |
 | `web/` | React + TypeScript + Tailwind dashboard (Vite, Recharts, Vitest). |
-| `docker-compose.yml` | Postgres, Redis, API, quant engine and a one-shot seed job. |
+| `docker-compose.yml` | Postgres, Redis, API, quant engine, quant worker, dashboard and a one-shot seed job. |
+| `azure-pipelines.yml` | Azure DevOps CI: JUnit, pytest and Vitest in parallel, then image builds. Mirrored in `.github/workflows/ci.yml`. |
 
 ## Run it
 
@@ -46,7 +82,7 @@ docker compose up --build
 | http://localhost:8000/docs | Quant engine docs (FastAPI) |
 | http://localhost:8000/prices/summary | Loaded price history |
 
-Demo login (used from Day 6): `demo@rebalancer.local` / `demo1234`.
+Demo login: `demo@rebalancer.local` / `demo1234` (prefilled on the sign-in page; in Swagger, log in and press Authorize).
 
 ### Without Docker for the apps
 
@@ -56,6 +92,7 @@ cd api && mvn spring-boot:run                       # creates the schema via Fly
 cd quant && pip install -r requirements-dev.txt
 python -m scripts.seed                               # prices + demo portfolios
 uvicorn app.main:app --reload
+python -m app.worker                                 # solves queued proposals
 cd web && npm install && npm run dev               # http://localhost:5173, proxies /api to :8080
 ```
 
@@ -89,3 +126,4 @@ cd web && npm test        # Vitest + React Testing Library
 | 3 | `feature/day3-quant-risk-harvest` | Covariance, tracking error, harvest scan with correlated replacements, wash-sale enforcement |
 | 4 | `feature/day4-optimizer` | Per-lot tax-aware QP (cvxpy), proposals and approval, frontier, multi-year transition plan |
 | 5 | `feature/day5-dashboard` | React dashboard: overview, lot drill-down, harvest, frontier, proposals and approval, transition planner |
+| 6 | `feature/day6-backtest-platform` | Backtest and tax alpha, Redis cache, Redis Streams worker, JWT sign-in, Azure DevOps and GitHub Actions CI |
