@@ -35,8 +35,9 @@ public final class TradeDtos {
     /**
      * What a sale realises. {@code estimatedTax} is signed: negative means the sale lowers the tax
      * bill (a harvested loss). Flat rates, no netting between buckets: a simplification.
+     * {@code method} is FIFO, HIFO, or SPECIFIC_LOT when the lots were chosen by the optimizer.
      */
-    public record SaleOutcome(LotMethod method, BigDecimal price, BigDecimal proceeds, List<ClosureView> closures,
+    public record SaleOutcome(String method, BigDecimal price, BigDecimal proceeds, List<ClosureView> closures,
                               BigDecimal realizedShortTerm, BigDecimal realizedLongTerm, BigDecimal estimatedTax) {
     }
 

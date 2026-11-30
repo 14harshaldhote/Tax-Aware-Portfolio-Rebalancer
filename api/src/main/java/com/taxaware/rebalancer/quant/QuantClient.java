@@ -1,12 +1,17 @@
 package com.taxaware.rebalancer.quant;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.taxaware.rebalancer.common.NotFoundException;
+import com.taxaware.rebalancer.quant.QuantDtos.Frontier;
+import com.taxaware.rebalancer.quant.QuantDtos.FrontierRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.HarvestScan;
+import com.taxaware.rebalancer.quant.QuantDtos.OptimizeRequest;
+import com.taxaware.rebalancer.quant.QuantDtos.OptimizeResult;
 import com.taxaware.rebalancer.quant.QuantDtos.PortfolioRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.TrackingError;
 import com.taxaware.rebalancer.quant.QuantDtos.TrackingErrorRequest;
+import com.taxaware.rebalancer.quant.QuantDtos.TransitionPlan;
+import com.taxaware.rebalancer.quant.QuantDtos.TransitionRequest;
 import java.time.Duration;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,17 +32,16 @@ public class QuantClient {
     private final RestClient http;
 
     @Autowired
-    public QuantClient(RestClient.Builder builder, ObjectMapper objectMapper,
+    public QuantClient(RestClient.Builder builder, QuantJson json,
                        @Value("${quant.base-url}") String baseUrl, @Value("${quant.timeout:30s}") Duration timeout) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout((int) Duration.ofSeconds(3).toMillis());
         factory.setReadTimeout((int) timeout.toMillis());
-        this.http = snakeCase(builder, objectMapper).baseUrl(baseUrl).requestFactory(factory).build();
+        this.http = snakeCase(builder, json.mapper()).baseUrl(baseUrl).requestFactory(factory).build();
     }
 
     /** Python speaks snake_case JSON; convert at this boundary only. */
-    static RestClient.Builder snakeCase(RestClient.Builder builder, ObjectMapper objectMapper) {
-        ObjectMapper snake = objectMapper.copy().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+    static RestClient.Builder snakeCase(RestClient.Builder builder, ObjectMapper snake) {
         return builder.messageConverters(converters -> {
             converters.removeIf(c -> c instanceof MappingJackson2HttpMessageConverter);
             converters.addFirst(new MappingJackson2HttpMessageConverter(snake));
@@ -51,6 +55,18 @@ public class QuantClient {
 
     public HarvestScan harvestScan(long portfolioId) {
         return post("/harvest/scan", new PortfolioRequest(portfolioId, null), HarvestScan.class);
+    }
+
+    public OptimizeResult optimize(OptimizeRequest request) {
+        return post("/optimize", request, OptimizeResult.class);
+    }
+
+    public Frontier frontier(long portfolioId) {
+        return post("/optimize/frontier", new FrontierRequest(portfolioId, null, null), Frontier.class);
+    }
+
+    public TransitionPlan transition(TransitionRequest request) {
+        return post("/transition", request, TransitionPlan.class);
     }
 
     public TrackingError trackingError(long portfolioId, Map<Long, Double> weights) {
