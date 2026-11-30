@@ -29,7 +29,7 @@ React dashboard ──REST+JWT──▶ Spring Boot API (Java 21) ◀──inter
 | --- | --- |
 | `api/` | Spring Boot 3 service. Flyway migrations in `src/main/resources/db/migration`. |
 | `quant/` | FastAPI quant engine, synthetic price generator, seed and price-fetch scripts. |
-| `web/` | React + TypeScript + Tailwind dashboard (Day 5). |
+| `web/` | React + TypeScript + Tailwind dashboard (Vite, Recharts, Vitest). |
 | `docker-compose.yml` | Postgres, Redis, API, quant engine and a one-shot seed job. |
 
 ## Run it
@@ -40,6 +40,7 @@ docker compose up --build
 
 | URL | What |
 | --- | --- |
+| http://localhost:3000 | Dashboard (React) |
 | http://localhost:8080/swagger-ui.html | API docs (Spring) |
 | http://localhost:8080/api/v1/securities | The 50-stock universe |
 | http://localhost:8000/docs | Quant engine docs (FastAPI) |
@@ -55,6 +56,7 @@ cd api && mvn spring-boot:run                       # creates the schema via Fly
 cd quant && pip install -r requirements-dev.txt
 python -m scripts.seed                               # prices + demo portfolios
 uvicorn app.main:app --reload
+cd web && npm install && npm run dev               # http://localhost:5173, proxies /api to :8080
 ```
 
 ### Tests
@@ -62,6 +64,7 @@ uvicorn app.main:app --reload
 ```bash
 cd api && mvn test        # JUnit 5 + Testcontainers (needs Docker)
 cd quant && pytest
+cd web && npm test        # Vitest + React Testing Library
 ```
 
 ## Data
@@ -85,3 +88,4 @@ cd quant && pytest
 | 2 | `feature/day2-lot-accounting` | Lot ledger: holdings, lots, FIFO/HIFO selectors, transactional buy/sell with lot closures |
 | 3 | `feature/day3-quant-risk-harvest` | Covariance, tracking error, harvest scan with correlated replacements, wash-sale enforcement |
 | 4 | `feature/day4-optimizer` | Per-lot tax-aware QP (cvxpy), proposals and approval, frontier, multi-year transition plan |
+| 5 | `feature/day5-dashboard` | React dashboard: overview, lot drill-down, harvest, frontier, proposals and approval, transition planner |

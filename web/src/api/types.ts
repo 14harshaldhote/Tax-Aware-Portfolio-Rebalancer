@@ -1,0 +1,208 @@
+// Mirrors the Spring API's JSON (camelCase). Money comes back as numbers.
+
+export interface PortfolioSummary {
+  id: number
+  name: string
+  lotMethod: 'FIFO' | 'HIFO'
+  asOf: string
+  cash: number
+  marketValue: number
+  totalValue: number
+  costBasis: number
+  unrealizedGain: number
+  openLots: number
+  taxRateShortTerm: number
+  taxRateLongTerm: number
+  harvestThreshold: number
+}
+
+export interface Holding {
+  securityId: number
+  ticker: string
+  name: string
+  sector: string
+  quantity: number
+  price: number
+  marketValue: number
+  weight: number
+  benchmarkWeight: number
+  activeWeight: number
+  costBasis: number
+  unrealizedGain: number
+  lots: number
+}
+
+export interface LotView {
+  lotId: number
+  securityId: number
+  ticker: string
+  acquiredOn: string
+  daysHeld: number
+  term: 'ST' | 'LT'
+  quantity: number
+  openQty: number
+  costBasisPerShare: number
+  price: number
+  marketValue: number
+  unrealizedGain: number
+  unrealizedGainPct: number
+}
+
+export interface TrackingError {
+  portfolioId: number
+  asOf: string
+  trackingError: number
+  portfolioVolatility: number
+  benchmarkVolatility: number
+  namesHeld: number
+  cashWeight: number
+}
+
+export interface HarvestLot {
+  lotId: number
+  acquiredOn: string
+  openQty: number
+  costBasis: number
+  loss: number
+  lossPct: number
+  term: 'ST' | 'LT'
+  taxSaved: number
+}
+
+export interface Replacement {
+  securityId: number
+  ticker: string
+  correlation: number
+}
+
+export interface Opportunity {
+  securityId: number
+  ticker: string
+  sector: string
+  price: number
+  lots: HarvestLot[]
+  totalLoss: number
+  taxSaved: number
+  washSaleBlocked: boolean
+  washSaleReason: string | null
+  replacements: Replacement[]
+}
+
+export interface HarvestScan {
+  portfolioId: number
+  asOf: string
+  thresholdPct: number
+  opportunities: Opportunity[]
+  totalHarvestableLoss: number
+  totalTaxSaved: number
+}
+
+export interface LotSale {
+  lotId: number
+  securityId: number
+  ticker: string
+  shares: number
+  price: number
+  costBasis: number
+  realizedGain: number
+  term: 'ST' | 'LT'
+}
+
+export interface Buy {
+  securityId: number
+  ticker: string
+  shares: number
+  price: number
+  amount: number
+}
+
+export interface Proposal {
+  portfolioId: number
+  asOf: string
+  lambdaTax: number
+  status: string
+  trackingErrorBefore: number
+  trackingErrorAfter: number
+  estTaxCost: number
+  realizedShortTerm: number
+  realizedLongTerm: number
+  harvestedLosses: number
+  turnover: number
+  cashAfter: number
+  sells: LotSale[]
+  buys: Buy[]
+}
+
+export type RunStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'APPROVED' | 'REJECTED'
+
+export interface Run {
+  id: number
+  portfolioId: number
+  kind: 'REBALANCE' | 'HARVEST' | 'TRANSITION'
+  status: RunStatus
+  lambdaTax: number
+  createdAt: string
+  completedAt: string | null
+  error: string | null
+  proposal: Proposal | null
+}
+
+export interface ApprovalResult {
+  runId: number
+  status: RunStatus
+  sells: number
+  buys: number
+  tradeIds: number[]
+  cashAfter: number
+}
+
+export interface FrontierPoint {
+  lambdaTax: number
+  trackingError: number
+  estTaxCost: number
+  harvestedLosses: number
+  turnover: number
+}
+
+export interface Frontier {
+  portfolioId: number
+  asOf: string
+  trackingErrorNow: number
+  points: FrontierPoint[]
+}
+
+export interface TransitionYear {
+  year: number
+  asOf: string
+  trackingErrorBefore: number
+  trackingErrorAfter: number
+  realizedGain: number
+  estTaxCost: number
+  turnover: number
+  trades: number
+}
+
+export interface TransitionPlan {
+  portfolioId: number
+  annualGainBudget: number
+  assumption: string
+  years: TransitionYear[]
+}
+
+export interface Restriction {
+  securityId: number
+  ticker: string
+  until: string
+  reason: string
+}
+
+export interface TradeView {
+  id: number
+  tradeDate: string
+  side: 'BUY' | 'SELL'
+  securityId: number
+  ticker: string
+  quantity: number
+  price: number
+  reason: string
+}

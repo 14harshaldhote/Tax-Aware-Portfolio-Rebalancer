@@ -1,5 +1,5 @@
 # One command brings up the whole system:  docker compose up --build
-# Day 1: Postgres, Redis, Spring API (runs Flyway migrations), quant engine, one-shot seed job.
+# Postgres, Redis, Spring API (runs Flyway migrations), quant engine, React dashboard, one-shot seed job.
 services:
   postgres:
     image: postgres:16-alpine
@@ -51,6 +51,12 @@ services:
     ports: ["8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }
+
+  web:
+    build: ./web
+    ports: ["3000:80"]
+    depends_on:
+      api: { condition: service_healthy }
 
   # Loads prices and the demo portfolios once. Waits for the API so Flyway has created the schema.
   seed:

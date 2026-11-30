@@ -1,0 +1,119 @@
+import { useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { api } from '../api/client'
+import { useAsync } from '../api/useAsync'
+import type { ApprovalResult } from '../api/types'
+import { Badge, ErrorBox, Loading, PageHeader, StatCard } from '../components/ui'
+import { money, money2, pct, shares, signedMoney, tone } from '../format'
+
+export default function ProposalPage() {
+  const { pid, runId } = useParams()
+  const run = useAsync(() => api.run(Number(runId)), [runId])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [approved, setApproved] = useState<ApprovalResult | null>(null)
+
+  async function decide(action: 'approve' | 'reject') {
+    setBusy(true)
+    setError(null)
+    try {
+      if (action === 'approve') setApproved(await api.approve(Number(runId)))
+      else await api.reject(Number(runId))
+      run.reload()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (run.error) return <ErrorBox message={run.error} onRetry={run.reload} />
+  if (!run.data) return <Loading />
+  const r = run.data
+  const p = r.proposal
+
+  return (
+    <>
+      <PageHeader
+        title={`Proposal #${r.id}`}
+        subtitle={<>λ = {r.lambdaTax} · <Badge tone={r.status === 'APPROVED' ? 'green' : r.status === 'COMPLETED' ? 'indigo' : 'red'}>{r.status}</Badge></>}
+        actions={
+          r.status === 'COMPLETED' && (
+            <div className="flex gap-2">
+              <button className="btn-danger" onClick={() => decide('reject')} disabled={busy}>Reject</button>
+              <button className="btn-primary" onClick={() => decide('approve')} disabled={busy}>
+                {busy ? 'Working…' : 'Approve and trade'}
+              </button>
+            </div>
+          )
+        }
+      />
+      {error && <div className="mb-4"><ErrorBox message={error} /></div>}
+      {approved && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+          Executed {approved.sells} sells and {approved.buys} buys. Cash is now {money2(approved.cashAfter)}.{' '}
+          <Link className="underline" to={`/p/${pid}/overview`}>View portfolio</Link>
+        </div>
+      )}
+      {r.error && <ErrorBox message={r.error} />}
+      {p && (
+        <>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <StatCard label="Tracking error" value={`${pct(p.trackingErrorBefore)} → ${pct(p.trackingErrorAfter)}`} />
+            <StatCard
+              label="Estimated tax"
+              value={signedMoney(p.estTaxCost)}
+              valueClass={tone(p.estTaxCost, true)}
+              hint={p.estTaxCost < 0 ? 'these trades lower this year’s tax' : 'tax owed on realised gains'}
+            />
+            <StatCard label="Losses harvested" value={signedMoney(p.harvestedLosses)} hint={`ST ${signedMoney(p.realizedShortTerm)} · LT ${signedMoney(p.realizedLongTerm)}`} />
+            <StatCard label="Turnover" value={pct(p.turnover, 1)} hint={`cash after ${money(p.cashAfter)}`} />
+          </div>
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <div className="card overflow-x-auto p-0">
+              <h2 className="px-5 py-4 font-semibold">Sells ({p.sells.length}) by lot</h2>
+              <table className="min-w-full divide-y divide-slate-100">
+                <thead className="bg-slate-50">
+                  <tr>
+                    <th className="th">Ticker</th><th className="th">Lot</th><th className="th text-right">Shares</th>
+                    <th className="th text-right">Basis</th><th className="th text-right">Gain</th><th className="th">Term</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {p.sells.map((s) => (
+                    <tr key={s.lotId}>
+                      <td className="td font-medium">{s.ticker}</td>
+                      <td className="td text-slate-500">#{s.lotId}</td>
+                      <td className="td text-right">{shares(s.shares)}</td>
+                      <td className="td text-right">{money2(s.costBasis)}</td>
+                      <td className={`td text-right ${tone(s.realizedGain)}`}>{signedMoney(s.realizedGain)}</td>
+                      <td className="td"><Badge tone={s.term === 'LT' ? 'indigo' : 'amber'}>{s.term}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="card overflow-x-auto p-0">
+              <h2 className="px-5 py-4 font-semibold">Buys ({p.buys.length})</h2>
+              <table className="min-w-full divide-y divide-slate-100">
+                <thead className="bg-slate-50">
+                  <tr><th className="th">Ticker</th><th className="th text-right">Shares</th><th className="th text-right">Price</th><th className="th text-right">Amount</th></tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {p.buys.map((b) => (
+                    <tr key={b.securityId}>
+                      <td className="td font-medium">{b.ticker}</td>
+                      <td className="td text-right">{shares(b.shares)}</td>
+                      <td className="td text-right">{money2(b.price)}</td>
+                      <td className="td text-right">{money(b.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  )
+}
