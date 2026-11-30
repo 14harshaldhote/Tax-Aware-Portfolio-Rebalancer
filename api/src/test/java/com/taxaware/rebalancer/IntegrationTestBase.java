@@ -1,8 +1,12 @@
 package com.taxaware.rebalancer;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 
@@ -23,5 +27,15 @@ public abstract class IntegrationTestBase {
     static {
         POSTGRES.start();
         REDIS.start();
+    }
+
+    /** The seeded demo user (id 1, owner of every test portfolio), as a validated JWT. */
+    protected static RequestPostProcessor demoUser() {
+        return asUser(1);
+    }
+
+    protected static RequestPostProcessor asUser(long userId) {
+        return jwt().jwt(j -> j.subject(String.valueOf(userId)).claim("role", "USER"))
+                .authorities(new SimpleGrantedAuthority("ROLE_USER"));
     }
 }

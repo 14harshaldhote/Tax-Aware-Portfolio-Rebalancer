@@ -116,11 +116,11 @@ class BacktestServiceTest extends IntegrationTestBase {
 
     @Test
     void endpointReturnsCamelCaseAndValidatesParameters() throws Exception {
-        mvc.perform(get("/api/v1/portfolios/{id}/backtest", portfolioId))
+        mvc.perform(get("/api/v1/portfolios/{id}/backtest", portfolioId).with(demoUser()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.taxAlpha").value(0.012))
                 .andExpect(jsonPath("$.taxAware.taxesPaid").value(-5000));
-        mvc.perform(get("/api/v1/portfolios/{id}/backtest", portfolioId).param("rebalanceDays", "1"))
+        mvc.perform(get("/api/v1/portfolios/{id}/backtest", portfolioId).param("rebalanceDays", "1").with(demoUser()))
                 .andExpect(status().isBadRequest());
     }
 

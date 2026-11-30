@@ -1,5 +1,6 @@
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
+import { setToken } from '../api/auth'
 import { useAsync } from '../api/useAsync'
 
 const tabs = [
@@ -46,6 +47,15 @@ export default function Layout() {
               </NavLink>
             ))}
           </nav>
+          <button
+            className="ml-auto rounded-lg px-3 py-1.5 text-sm text-slate-500 hover:bg-slate-100"
+            onClick={() => {
+              setToken(null)
+              navigate('/login')
+            }}
+          >
+            Sign out
+          </button>
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-6 py-8">

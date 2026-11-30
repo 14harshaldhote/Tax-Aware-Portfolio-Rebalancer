@@ -11,6 +11,8 @@ public interface PortfolioRepository extends JpaRepository<Portfolio, Long> {
 
     List<Portfolio> findAllByOrderByIdAsc();
 
+    List<Portfolio> findAllByOwnerIdOrderByIdAsc(Long ownerId);
+
     /** Row lock for trades: two concurrent sells on one portfolio must not both spend the same lots. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Portfolio p where p.id = :id")
