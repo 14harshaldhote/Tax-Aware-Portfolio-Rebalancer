@@ -1,0 +1,148 @@
+package com.taxaware.rebalancer.optimization;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+import com.taxaware.rebalancer.IntegrationTestBase;
+import com.taxaware.rebalancer.common.BusinessRuleException;
+import com.taxaware.rebalancer.optimization.OptimizationDtos.ApprovalResult;
+import com.taxaware.rebalancer.optimization.OptimizationDtos.ProposeRequest;
+import com.taxaware.rebalancer.quant.QuantClient;
+import com.taxaware.rebalancer.quant.QuantEngineException;
+import jakarta.persistence.EntityManager;
+import java.math.BigDecimal;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Approval turns a stored proposal into trades. The quant engine is mocked: only the ledger is under test. */
+@Transactional
+class OptimizationServiceTest extends IntegrationTestBase {
+
+    @Autowired
+    OptimizationService service;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    EntityManager em;
+
+    @MockitoBean
+    QuantClient quant;
+
+    long portfolioId;
+    long aapl;
+    long msft;
+    long lossLot;
+    long gainLot;
+
+    @BeforeEach
+    void setUp() {
+        aapl = id("AAPL");
+        msft = id("MSFT");
+        portfolioId = jdbc.queryForObject("""
+                INSERT INTO portfolio (owner_id, name, benchmark_id, cash)
+                SELECT u.id, 'Opt test', b.id, 100 FROM app_user u, benchmark b RETURNING id
+                """, Long.class);
+        jdbc.update("INSERT INTO price_daily VALUES (?, DATE '2026-01-02', 190, 190)", aapl);
+        jdbc.update("INSERT INTO price_daily VALUES (?, DATE '2026-01-02', 400, 400)", msft);
+        lossLot = lot(aapl, "2025-07-01", 100, "210");  // short-term loss of $20/share
+        gainLot = lot(aapl, "2022-03-01", 100, "150");  // long-term gain of $40/share
+    }
+
+    @Test
+    void approvingExecutesSellsThenBuysAndLinksTradesToTheRun() {
+        long run = completedRun("""
+                {"sells": [{"lot_id": %d, "security_id": %d, "ticker": "AAPL", "shares": 50, "price": 190,
+                            "cost_basis": 210, "realized_gain": -1000, "term": "ST"}],
+                 "buys": [{"security_id": %d, "ticker": "MSFT", "shares": 20, "price": 400, "amount": 8000}]}
+                """.formatted(lossLot, aapl, msft));
+
+        ApprovalResult result = service.approve(run);
+        em.flush();
+
+        assertThat(result.status()).isEqualTo(RunStatus.APPROVED);
+        assertThat(result.tradeIds()).hasSize(2);
+        assertThat(result.cashAfter()).isEqualByComparingTo("1600");   // 100 + 9500 - 8000
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM trade WHERE run_id = ?", Integer.class, run)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT reason FROM trade WHERE run_id = ? AND side = 'SELL'", String.class, run))
+                .isEqualTo("HARVEST");
+        assertThat(jdbc.queryForObject("SELECT open_qty FROM tax_lot WHERE id = ?", BigDecimal.class, lossLot))
+                .isEqualByComparingTo("50");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM restricted_security WHERE portfolio_id = ? AND security_id = ?",
+                Integer.class, portfolioId, aapl)).isEqualTo(1);
+    }
+
+    @Test
+    void aRunCannotBeApprovedTwice() {
+        long run = completedRun("{\"sells\": [], \"buys\": []}");
+        service.approve(run);
+        assertThatThrownBy(() -> service.approve(run))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("APPROVED");
+    }
+
+    @Test
+    void aStaleProposalIsRejectedAsAWholeAndNothingIsTraded() {
+        long run = completedRun("""
+                {"sells": [{"lot_id": %d, "security_id": %d, "ticker": "AAPL", "shares": 50, "price": 190,
+                            "cost_basis": 150, "realized_gain": 2000, "term": "LT"}],
+                 "buys": [{"security_id": %d, "ticker": "MSFT", "shares": 1000, "price": 400, "amount": 400000}]}
+                """.formatted(gainLot, aapl, msft));
+        assertThatThrownBy(() -> service.approve(run))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("Insufficient cash");
+    }
+
+    @Test
+    void sellingMoreThanALotHoldsIsRefused() {
+        long run = completedRun("""
+                {"sells": [{"lot_id": %d, "security_id": %d, "ticker": "AAPL", "shares": 101, "price": 190,
+                            "cost_basis": 150, "realized_gain": 4040, "term": "LT"}], "buys": []}
+                """.formatted(gainLot, aapl));
+        assertThatThrownBy(() -> service.approve(run))
+                .isInstanceOf(BusinessRuleException.class)
+                .hasMessageContaining("only");
+    }
+
+    @Test
+    void aQuantFailureMarksTheRunFailed() {
+        when(quant.optimize(any())).thenThrow(new QuantEngineException("solver exploded"));
+        assertThatThrownBy(() -> service.propose(portfolioId, new ProposeRequest(0.05, null, null, null)))
+                .isInstanceOf(QuantEngineException.class);
+        em.flush(); // the test's own transaction wraps the service's, so flush before reading with SQL
+        assertThat(jdbc.queryForObject(
+                "SELECT status FROM optimization_run WHERE portfolio_id = ? ORDER BY id DESC LIMIT 1",
+                String.class, portfolioId)).isEqualTo("FAILED");
+    }
+
+    private long completedRun(String trades) {
+        String result = """
+                {"portfolio_id": %d, "as_of": "2026-01-02", "lambda_tax": 0.05, "status": "COMPLETED",
+                 "message": "ok", "tracking_error_before": 0.05, "tracking_error_after": 0.02,
+                 "est_tax_cost": -370, "realized_short_term": -1000, "realized_long_term": 0,
+                 "harvested_losses": -1000, "turnover": 0.1, "cash_after": 1600, %s
+                """.formatted(portfolioId, trades.strip().substring(1));
+        return jdbc.queryForObject("""
+                INSERT INTO optimization_run (portfolio_id, status, lambda_tax, result)
+                VALUES (?, 'COMPLETED', 0.05, CAST(? AS jsonb)) RETURNING id
+                """, Long.class, portfolioId, result);
+    }
+
+    private long lot(long securityId, String acquired, int qty, String basis) {
+        return jdbc.queryForObject("""
+                INSERT INTO tax_lot (portfolio_id, security_id, acquired_on, quantity, open_qty, cost_basis_per_share)
+                VALUES (?, ?, ?::date, ?, ?, ?::numeric) RETURNING id
+                """, Long.class, portfolioId, securityId, acquired, qty, qty, basis);
+    }
+
+    private long id(String ticker) {
+        return jdbc.queryForObject("SELECT id FROM security WHERE ticker = ?", Long.class, ticker);
+    }
+}

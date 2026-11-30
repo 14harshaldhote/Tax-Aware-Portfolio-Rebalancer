@@ -1,0 +1,67 @@
+package com.taxaware.rebalancer.portfolio;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+
+@Entity
+@Table(name = "portfolio")
+public class Portfolio {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "owner_id", nullable = false)
+    private Long ownerId;
+
+    @Column(nullable = false)
+    private String name;
+
+    @Column(name = "benchmark_id", nullable = false)
+    private Long benchmarkId;
+
+    @Column(nullable = false)
+    private BigDecimal cash;
+
+    @Column(name = "tax_rate_st", nullable = false)
+    private BigDecimal taxRateSt;
+
+    @Column(name = "tax_rate_lt", nullable = false)
+    private BigDecimal taxRateLt;
+
+    @Column(name = "tlh_threshold_pct", nullable = false)
+    private BigDecimal tlhThresholdPct;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lot_method", nullable = false)
+    private LotMethod lotMethod;
+
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private OffsetDateTime createdAt;
+
+    protected Portfolio() {
+    }
+
+    public void addCash(BigDecimal amount) {
+        this.cash = this.cash.add(amount);
+    }
+
+    public Long getId() { return id; }
+    public Long getOwnerId() { return ownerId; }
+    public String getName() { return name; }
+    public Long getBenchmarkId() { return benchmarkId; }
+    public BigDecimal getCash() { return cash; }
+    public BigDecimal getTaxRateSt() { return taxRateSt; }
+    public BigDecimal getTaxRateLt() { return taxRateLt; }
+    public BigDecimal getTlhThresholdPct() { return tlhThresholdPct; }
+    public LotMethod getLotMethod() { return lotMethod; }
+    public OffsetDateTime getCreatedAt() { return createdAt; }
+}
