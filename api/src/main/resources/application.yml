@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: rebalancer-api
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/rebalancer}
+    username: ${SPRING_DATASOURCE_USERNAME:rebalancer}
+    password: ${SPRING_DATASOURCE_PASSWORD:rebalancer}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate      # Flyway owns the schema; Hibernate only checks entities match it
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
