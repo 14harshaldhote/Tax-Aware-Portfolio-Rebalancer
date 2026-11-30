@@ -2,14 +2,15 @@ package com.taxaware.rebalancer.optimization;
 
 import com.taxaware.rebalancer.common.BusinessRuleException;
 import com.taxaware.rebalancer.common.NotFoundException;
+import com.taxaware.rebalancer.common.ServiceUnavailableException;
+import com.taxaware.rebalancer.events.StreamPublisher;
+import com.taxaware.rebalancer.events.Streams;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ApprovalResult;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ProposeRequest;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.RunView;
 import com.taxaware.rebalancer.portfolio.PortfolioRepository;
-import com.taxaware.rebalancer.quant.QuantClient;
 import com.taxaware.rebalancer.quant.QuantDtos.Buy;
 import com.taxaware.rebalancer.quant.QuantDtos.LotSale;
-import com.taxaware.rebalancer.quant.QuantDtos.OptimizeRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.OptimizeResult;
 import com.taxaware.rebalancer.quant.QuantJson;
 import com.taxaware.rebalancer.trade.TradeDtos.BuyRequest;
@@ -23,6 +24,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,8 +32,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Proposal lifecycle: PENDING, RUNNING, then COMPLETED (or FAILED), then APPROVED or REJECTED.
  *
- * <p>The quant call is made outside any database transaction: holding a transaction open across a
- * remote call ties up a connection and row locks for as long as the solver runs.
+ * <p>Proposals are asynchronous. {@link #propose} stores a PENDING run and puts a message on the
+ * optimization.requested stream; the quant worker solves it and writes the result to the run.
+ * The caller gets 202 Accepted at once and polls the run. A slow solve never holds an API thread,
+ * a database connection or a row lock, and adding workers adds throughput.
  */
 @Service
 public class OptimizationService {
@@ -41,19 +45,22 @@ public class OptimizationService {
 
     private final OptimizationRunRepository runs;
     private final PortfolioRepository portfolios;
-    private final QuantClient quant;
     private final QuantJson json;
     private final TradeService trades;
     private final TransactionTemplate tx;
+    private final StreamPublisher streams;
+    private final ApplicationEventPublisher events;
 
-    public OptimizationService(OptimizationRunRepository runs, PortfolioRepository portfolios, QuantClient quant,
-                               QuantJson json, TradeService trades, TransactionTemplate tx) {
+    public OptimizationService(OptimizationRunRepository runs, PortfolioRepository portfolios, QuantJson json,
+                               TradeService trades, TransactionTemplate tx, StreamPublisher streams,
+                               ApplicationEventPublisher events) {
         this.runs = runs;
         this.portfolios = portfolios;
-        this.quant = quant;
         this.json = json;
         this.trades = trades;
         this.tx = tx;
+        this.streams = streams;
+        this.events = events;
     }
 
     public RunView propose(long portfolioId, ProposeRequest request) {
@@ -65,23 +72,23 @@ public class OptimizationService {
         String params = "{\"lambda_tax\": %s, \"kappa\": %s, \"gain_budget\": %s}".formatted(
                 lambda, request.kappa(), request.gainBudget());
 
-        Long runId = tx.execute(s -> {
-            OptimizationRun run = new OptimizationRun(portfolioId, kind, BigDecimal.valueOf(lambda), params);
-            run.markRunning();
-            return runs.save(run).getId();
-        });
+        // Commit the PENDING run first, so the worker can always find the row the message names.
+        Long runId = tx.execute(s -> runs.save(new OptimizationRun(portfolioId, kind, BigDecimal.valueOf(lambda), params))
+                .getId());
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("run_id", runId);
+        message.put("portfolio_id", portfolioId);
+        message.put("lambda_tax", lambda);
+        message.put("kappa", request.kappa());
+        message.put("gain_budget", request.gainBudget());
         try {
-            // Synchronous for now; Day 6 moves this onto the optimization.requested stream.
-            quant.optimize(new OptimizeRequest(portfolioId, null, lambda, request.kappa(), request.gainBudget(), runId));
+            streams.publish(Streams.OPTIMIZATION_REQUESTED, message);
         } catch (RuntimeException e) {
-            log.warn("Optimisation run {} failed: {}", runId, e.getMessage());
-            tx.executeWithoutResult(s -> runs.findById(runId).ifPresent(r -> {
-                if (r.getStatus() == RunStatus.RUNNING) {
-                    r.markFailed(e.getMessage());
-                }
-            }));
-            throw e;
+            log.warn("Could not queue optimisation run {}: {}", runId, e.getMessage());
+            tx.executeWithoutResult(s -> runs.findById(runId).ifPresent(r -> r.markFailed("Queue unavailable")));
+            throw new ServiceUnavailableException("The optimisation queue is unavailable; try again shortly");
         }
+        log.info("Queued optimisation run {} for portfolio {} (lambda {})", runId, portfolioId, lambda);
         return get(runId);
     }
 
@@ -128,6 +135,9 @@ public class OptimizationService {
             cash = result.cashAfter();
         }
         run.markDecided(RunStatus.APPROVED);
+        // Announced after commit (see TradeEventsRelay): a rolled-back approval must never be announced.
+        events.publishEvent(new TradesExecuted(runId, run.getPortfolioId(), sellsBySecurity.size(),
+                proposal.buys().size(), tradeIds));
         log.info("Approved run {}: {} sells, {} buys", runId, sellsBySecurity.size(), proposal.buys().size());
         return new ApprovalResult(runId, run.getStatus(), sellsBySecurity.size(), proposal.buys().size(), tradeIds, cash);
     }

@@ -21,6 +21,11 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_ENTITY, "Business rule violated", e.getMessage());
     }
 
+    @ExceptionHandler(ServiceUnavailableException.class)
+    ProblemDetail unavailable(ServiceUnavailableException e) {
+        return problem(HttpStatus.SERVICE_UNAVAILABLE, "Service unavailable", e.getMessage());
+    }
+
     @ExceptionHandler(QuantEngineException.class)
     ProblemDetail quantEngine(QuantEngineException e) {
         return problem(HttpStatus.BAD_GATEWAY, "Quant engine error", e.getMessage());

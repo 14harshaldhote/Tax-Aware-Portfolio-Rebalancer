@@ -11,6 +11,7 @@ import com.taxaware.rebalancer.portfolio.PortfolioDtos.LotView;
 import com.taxaware.rebalancer.portfolio.PortfolioDtos.PortfolioSummary;
 import com.taxaware.rebalancer.pricing.PricePoint;
 import com.taxaware.rebalancer.pricing.PricingService;
+import com.taxaware.rebalancer.security.CurrentUser;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
@@ -42,9 +43,12 @@ public class PortfolioService {
         this.pricing = pricing;
     }
 
+    /** The caller's portfolios (all of them for an admin). */
     public List<PortfolioSummary> list() {
         Map<Long, PricePoint> prices = pricing.latestPrices();
-        return portfolios.findAllByOrderByIdAsc().stream()
+        CurrentUser user = CurrentUser.get();
+        var visible = user.admin() ? portfolios.findAllByOrderByIdAsc() : portfolios.findAllByOwnerIdOrderByIdAsc(user.id());
+        return visible.stream()
                 .map(p -> summarise(p, lots.findOpenLots(p.getId()), prices))
                 .toList();
     }

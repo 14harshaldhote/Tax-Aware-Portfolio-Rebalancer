@@ -130,22 +130,22 @@ class TradeServiceTest extends IntegrationTestBase {
 
     @Test
     void endpointsReturnHoldingsLotsAndProblemDetails() throws Exception {
-        mvc.perform(get("/api/v1/portfolios/{id}/holdings", portfolioId))
+        mvc.perform(get("/api/v1/portfolios/{id}/holdings", portfolioId).with(demoUser()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].ticker").value("AAPL"))
                 .andExpect(jsonPath("$[0].quantity").value(300));
-        mvc.perform(get("/api/v1/portfolios/{id}/lots", portfolioId))
+        mvc.perform(get("/api/v1/portfolios/{id}/lots", portfolioId).with(demoUser()))
                 .andExpect(jsonPath("$.length()").value(3));
-        mvc.perform(post("/api/v1/portfolios/{id}/trades/sell", portfolioId)
+        mvc.perform(post("/api/v1/portfolios/{id}/trades/sell", portfolioId).with(demoUser())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"securityId\": " + aapl + ", \"quantity\": 1000}"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.title").value("Business rule violated"));
-        mvc.perform(post("/api/v1/portfolios/{id}/trades/sell", portfolioId)
+        mvc.perform(post("/api/v1/portfolios/{id}/trades/sell", portfolioId).with(demoUser())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"securityId\": " + aapl + ", \"quantity\": -5}"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(get("/api/v1/portfolios/999999"))
+        mvc.perform(get("/api/v1/portfolios/999999").with(demoUser()))
                 .andExpect(status().isNotFound());
     }
 

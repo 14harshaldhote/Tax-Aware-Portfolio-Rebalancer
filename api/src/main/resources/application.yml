@@ -28,6 +28,12 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
 
+rebalancer:
+  jwt:
+    # HS256 needs at least 32 bytes. Override with JWT_SECRET anywhere but a laptop.
+    secret: ${JWT_SECRET:local-dev-secret-change-me-0123456789abcdef}
+    ttl: 8h
+
 quant:
   base-url: ${QUANT_BASE_URL:http://localhost:8000}
   timeout: 30s

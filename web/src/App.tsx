@@ -1,10 +1,14 @@
+import type { ReactElement } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
+import { getToken } from './api/auth'
 import { api } from './api/client'
 import { useAsync } from './api/useAsync'
 import Layout from './components/Layout'
 import { ErrorBox, Loading } from './components/ui'
 import ActivityPage from './pages/ActivityPage'
+import BacktestPage from './pages/BacktestPage'
 import HarvestPage from './pages/HarvestPage'
+import LoginPage from './pages/LoginPage'
 import OptimizePage from './pages/OptimizePage'
 import OverviewPage from './pages/OverviewPage'
 import ProposalPage from './pages/ProposalPage'
@@ -18,16 +22,23 @@ function Home() {
   return <Navigate to={`/p/${data[0].id}/overview`} replace />
 }
 
+/** Pages behind sign-in. The API is the real gate; this just avoids a flash of 401s. */
+function RequireAuth({ children }: { children: ReactElement }) {
+  return getToken() ? children : <Navigate to="/login" replace />
+}
+
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/p/:pid" element={<Layout />}>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
+      <Route path="/p/:pid" element={<RequireAuth><Layout /></RequireAuth>}>
         <Route index element={<Navigate to="overview" replace />} />
         <Route path="overview" element={<OverviewPage />} />
         <Route path="harvest" element={<HarvestPage />} />
         <Route path="optimize" element={<OptimizePage />} />
         <Route path="transition" element={<TransitionPage />} />
+        <Route path="backtest" element={<BacktestPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="runs/:runId" element={<ProposalPage />} />
       </Route>

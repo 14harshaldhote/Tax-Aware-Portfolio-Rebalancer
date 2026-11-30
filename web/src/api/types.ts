@@ -206,3 +206,42 @@ export interface TradeView {
   price: number
   reason: string
 }
+
+export interface BacktestTaxYear {
+  year: number
+  realizedShortTerm: number
+  realizedLongTerm: number
+  tax: number
+}
+
+export interface BacktestStrategy {
+  name: string
+  finalValue: number
+  taxesPaid: number
+  afterTaxValue: number
+  liquidationTax: number
+  afterTaxLiquidated: number
+  totalReturn: number
+  trackingError: number
+  turnover: number
+  trades: number
+  harvestedLosses: number
+  years: BacktestTaxYear[]
+}
+
+export interface Backtest {
+  portfolioId: number
+  start: string
+  end: string
+  years: number
+  rebalances: number
+  lambdaTax: number
+  benchmarkReturn: number
+  naive: BacktestStrategy
+  taxAware: BacktestStrategy
+  pretaxDifference: number
+  taxAlpha: number
+  taxAlphaLiquidated: number
+  assumption: string
+  series: { date: string; naive: number; taxAware: number }[]
+}

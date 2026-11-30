@@ -31,3 +31,18 @@ it('shows before/after metrics and approves the proposal', async () => {
   expect(await screen.findByText(/Executed 1 sells and 1 buys/)).toBeInTheDocument()
   await waitFor(() => expect(calls.some((c) => c.url.endsWith('/approve') && c.method === 'POST')).toBe(true))
 })
+
+it('polls a queued proposal until the worker has solved it', async () => {
+  let gets = 0
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    gets += 1
+    const body = gets < 2 ? { ...run, status: 'PENDING', proposal: null, completedAt: null } : run
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }))
+  renderAt('/p/1/runs/7', '/p/:pid/runs/:runId', <ProposalPage />)
+
+  expect(await screen.findByText(/optimizer is working on this proposal/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Approve and trade' })).not.toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Approve and trade' }, { timeout: 3000 })).toBeInTheDocument()
+  expect(gets).toBeGreaterThanOrEqual(2)
+})

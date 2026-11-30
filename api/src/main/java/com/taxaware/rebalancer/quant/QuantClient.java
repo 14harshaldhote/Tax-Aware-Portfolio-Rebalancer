@@ -2,6 +2,8 @@ package com.taxaware.rebalancer.quant;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.taxaware.rebalancer.common.NotFoundException;
+import com.taxaware.rebalancer.quant.QuantDtos.Backtest;
+import com.taxaware.rebalancer.quant.QuantDtos.BacktestRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.Frontier;
 import com.taxaware.rebalancer.quant.QuantDtos.FrontierRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.HarvestScan;
@@ -67,6 +69,10 @@ public class QuantClient {
 
     public TransitionPlan transition(TransitionRequest request) {
         return post("/transition", request, TransitionPlan.class);
+    }
+
+    public Backtest backtest(BacktestRequest request) {
+        return post("/backtest", request, Backtest.class);
     }
 
     public TrackingError trackingError(long portfolioId, Map<Long, Double> weights) {

@@ -39,8 +39,8 @@ public class OptimizationController {
     }
 
     @PostMapping("/portfolios/{id}/optimizations")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Ask the optimizer for a proposal (tracking error squared + lambda x tax cost)")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @Operation(summary = "Queue a proposal (tracking error squared + lambda x tax cost); poll the run until COMPLETED")
     public RunView propose(@PathVariable long id, @Valid @RequestBody ProposeRequest request) {
         return service.propose(id, request);
     }

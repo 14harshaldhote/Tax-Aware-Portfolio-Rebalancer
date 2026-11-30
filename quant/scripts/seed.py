@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import Connection, text
 
+from app import events
 from app.data.synthetic import SecurityInfo, generate_prices
 from app.db import get_engine
 
@@ -187,6 +188,9 @@ def main() -> None:
     print(f"Loaded {n_prices} prices for {len(securities)} securities, {prices['price_date'].min()} to "
           f"{prices['price_date'].max()}.")
     print(f"Created portfolios {core} (Core direct index) and {legacy} (Legacy concentrated) with {n_lots} lots.")
+    # Tell the API that prices changed so it drops cached backtests. Best effort: the cache TTL covers a miss.
+    events.publish_quietly(events.PRICES_LOADED, {"rows": n_prices, "first_date": prices["price_date"].min(),
+                                                  "last_date": prices["price_date"].max(), "source": "seed"})
 
 
 if __name__ == "__main__":

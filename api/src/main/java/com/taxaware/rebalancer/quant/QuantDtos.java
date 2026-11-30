@@ -105,4 +105,26 @@ public final class QuantDtos {
     public record TransitionPlan(long portfolioId, BigDecimal annualGainBudget, String assumption,
                                  List<TransitionYear> years) {
     }
+
+    public record BacktestRequest(long portfolioId, double initialValue, int rebalanceDays, double lambdaTax) {
+    }
+
+    public record BacktestTaxYear(int year, BigDecimal realizedShortTerm, BigDecimal realizedLongTerm,
+                                  BigDecimal tax) {
+    }
+
+    public record BacktestStrategy(String name, BigDecimal finalValue, BigDecimal taxesPaid, BigDecimal afterTaxValue,
+                                   BigDecimal liquidationTax, BigDecimal afterTaxLiquidated, double totalReturn,
+                                   double trackingError, double turnover, int trades, BigDecimal harvestedLosses,
+                                   List<BacktestTaxYear> years) {
+    }
+
+    public record BacktestPoint(LocalDate date, BigDecimal naive, BigDecimal taxAware) {
+    }
+
+    public record Backtest(long portfolioId, LocalDate start, LocalDate end, double years, int rebalances,
+                           double lambdaTax, double benchmarkReturn, BacktestStrategy naive,
+                           BacktestStrategy taxAware, double pretaxDifference, double taxAlpha,
+                           double taxAlphaLiquidated, String assumption, List<BacktestPoint> series) {
+    }
 }

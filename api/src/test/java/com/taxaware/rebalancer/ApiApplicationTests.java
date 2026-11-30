@@ -22,7 +22,7 @@ class ApiApplicationTests extends IntegrationTestBase {
 
     @Test
     void listsTheFiftyStockUniverse() throws Exception {
-        mvc.perform(get("/api/v1/securities"))
+        mvc.perform(get("/api/v1/securities").with(demoUser()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(50))
                 .andExpect(jsonPath("$[0].ticker").value("AAPL"));

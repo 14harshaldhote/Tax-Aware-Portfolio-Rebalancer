@@ -1,0 +1,99 @@
+# Azure DevOps pipeline: test every service in parallel, then build the container images.
+#
+# Set up: Azure DevOps > Pipelines > New pipeline > GitHub > this repo > "Existing Azure Pipelines
+# YAML file" > /azure-pipelines.yml. Microsoft-hosted ubuntu agents have Docker, which the Java
+# integration tests need (Testcontainers starts Postgres and Redis).
+
+trigger:
+  branches:
+    include: [main]
+pr:
+  branches:
+    include: [main]
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  MAVEN_OPTS: -Dmaven.repo.local=$(Pipeline.Workspace)/.m2
+  PIP_CACHE_DIR: $(Pipeline.Workspace)/.pip
+  npm_config_cache: $(Pipeline.Workspace)/.npm
+
+stages:
+  - stage: Test
+    jobs:
+      - job: api
+        displayName: Spring API (JUnit + Testcontainers)
+        steps:
+          - task: Cache@2
+            inputs:
+              key: 'maven | "$(Agent.OS)" | api/pom.xml'
+              path: $(Pipeline.Workspace)/.m2
+          - task: JavaToolInstaller@0
+            inputs:
+              versionSpec: '21'
+              jdkArchitectureOption: x64
+              jdkSourceOption: PreInstalled
+          - script: mvn -B -f api/pom.xml verify
+            displayName: mvn verify
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: api/target/surefire-reports/TEST-*.xml
+              testRunTitle: api
+
+      - job: quant
+        displayName: Quant engine (pytest)
+        steps:
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.11'
+          - task: Cache@2
+            inputs:
+              key: 'pip | "$(Agent.OS)" | quant/requirements.txt | quant/requirements-dev.txt'
+              path: $(PIP_CACHE_DIR)
+          - script: |
+              pip install -r quant/requirements-dev.txt
+              cd quant && pytest -q --junitxml=test-results.xml
+            displayName: pytest
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: quant/test-results.xml
+              testRunTitle: quant
+
+      - job: web
+        displayName: Dashboard (Vitest + build)
+        steps:
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+          - task: Cache@2
+            inputs:
+              key: 'npm | "$(Agent.OS)" | web/package-lock.json'
+              path: $(npm_config_cache)
+          - script: |
+              cd web
+              npm ci
+              npx vitest run --reporter=default --reporter=junit --outputFile.junit=test-results.xml
+              npm run build
+            displayName: npm test and build
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: web/test-results.xml
+              testRunTitle: web
+
+  - stage: Images
+    dependsOn: Test
+    jobs:
+      - job: compose
+        displayName: Build container images
+        steps:
+          - script: docker compose build
+            displayName: docker compose build
+          # Next step when there is an Azure subscription: push to Azure Container Registry with
+          # Docker@2 (command: push) and deploy to Azure Container Apps.
