@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from app import db, harvest, optimizer, problem, repository, risk
+from app import backtest, db, harvest, optimizer, problem, repository, risk
 
 LOOKBACK_DAYS = 252  # one year of trading days for covariance and correlation
 
@@ -348,4 +348,89 @@ def transition(req: TransitionRequest) -> TransitionResponse:
         annual_gain_budget=req.annual_gain_budget,
         assumption="Prices and covariance held flat between years; lots age one year per step.",
         years=[TransitionYearOut(**asdict(y)) for y in plan],
+    )
+
+
+class BacktestRequest(BaseModel):
+    portfolio_id: int = Field(description="Uses this portfolio's benchmark and tax rates; holdings are ignored")
+    initial_value: float = Field(1_000_000.0, gt=0)
+    rebalance_days: int = Field(21, ge=5, le=252, description="Trading days between rebalances")
+    lambda_tax: float = Field(1.0, ge=0, le=10)
+
+
+class TaxYearOut(BaseModel):
+    year: int
+    realized_short_term: float
+    realized_long_term: float
+    tax: float
+
+
+class StrategyOut(BaseModel):
+    name: str
+    final_value: float
+    taxes_paid: float
+    after_tax_value: float
+    liquidation_tax: float
+    after_tax_liquidated: float
+    total_return: float
+    tracking_error: float
+    turnover: float
+    trades: int
+    harvested_losses: float
+    years: list[TaxYearOut]
+
+
+class BacktestPoint(BaseModel):
+    date: date
+    naive: float
+    tax_aware: float
+
+
+class BacktestResponse(BaseModel):
+    portfolio_id: int
+    start: date
+    end: date
+    years: float
+    rebalances: int
+    lambda_tax: float
+    benchmark_return: float
+    naive: StrategyOut
+    tax_aware: StrategyOut
+    pretax_difference: float
+    tax_alpha: float
+    tax_alpha_liquidated: float
+    assumption: str
+    series: list[BacktestPoint] = Field(description="Pre-tax account value, weekly")
+
+
+@app.post("/backtest", response_model=BacktestResponse)
+def run_backtest(req: BacktestRequest) -> BacktestResponse:
+    """Naive rebalancer vs the tax-aware optimizer over the stored price history, from cash."""
+    with db.get_engine().connect() as conn:
+        try:
+            info = repository.portfolio(conn, req.portfolio_id)
+        except repository.NotFound as e:
+            raise _not_found(e) from e
+        bench = repository.benchmark_weights(conn, info.benchmark_id)
+        prices = repository.price_history(conn, list(bench.index))
+        secs = repository.securities(conn)
+    config = backtest.Config(initial_value=req.initial_value, rebalance_every=req.rebalance_days,
+                             lambda_tax=req.lambda_tax)
+    try:
+        r = backtest.run(prices, bench, secs, info.settings, config)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    series = [BacktestPoint(date=d, naive=n, tax_aware=t)
+              for k, (d, n, t) in enumerate(zip(r.dates, r.naive.values, r.tax_aware.values))
+              if k % 5 == 0 or k == len(r.dates) - 1]
+
+    def strategy(s: backtest.StrategyResult) -> StrategyOut:
+        return StrategyOut(**{k: v for k, v in asdict(s).items() if k != "values"})
+
+    return BacktestResponse(
+        portfolio_id=req.portfolio_id, start=r.start, end=r.end, years=r.years, rebalances=r.rebalances,
+        lambda_tax=req.lambda_tax, benchmark_return=r.benchmark_return,
+        naive=strategy(r.naive), tax_aware=strategy(r.tax_aware), pretax_difference=r.pretax_difference,
+        tax_alpha=r.tax_alpha, tax_alpha_liquidated=r.tax_alpha_liquidated, assumption=backtest.ASSUMPTION,
+        series=series,
     )

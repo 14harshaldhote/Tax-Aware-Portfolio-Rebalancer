@@ -132,3 +132,13 @@ def save_run_result(conn: Connection, run_id: int, result_json: str, te_before: 
              "completed_at = now(), error = NULL WHERE id = :id"),
         {"r": result_json, "tb": te_before, "ta": te_after, "tc": tax_cost, "ts": tax_saved, "id": run_id},
     )
+
+
+def price_history(conn: Connection, security_ids: list[int]) -> pd.DataFrame:
+    """Every adjusted close we have for these securities, dates x security ids (for backtests)."""
+    df = pd.read_sql(
+        text("SELECT security_id, price_date, adj_close FROM price_daily WHERE security_id = ANY(:ids)"),
+        conn,
+        params={"ids": list(security_ids)},
+    )
+    return df.pivot(index="price_date", columns="security_id", values="adj_close").astype(float).sort_index()
