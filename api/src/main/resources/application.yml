@@ -11,6 +11,9 @@ spring:
       ddl-auto: validate      # Flyway owns the schema; Hibernate only checks entities match it
   flyway:
     enabled: true
+  mvc:
+    problemdetails:
+      enabled: true   # validation errors come back as RFC 9457 problem JSON
   data:
     redis:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
