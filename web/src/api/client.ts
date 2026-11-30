@@ -1,5 +1,5 @@
 import type {
-  ApprovalResult, Frontier, HarvestScan, Holding, LotView, PortfolioSummary, Restriction, Run,
+  ApprovalResult, Backtest, Frontier, HarvestScan, Holding, LotView, PortfolioSummary, Restriction, Run,
   TrackingError, TradeView, TransitionPlan,
 } from './types'
 
@@ -47,6 +47,7 @@ export const api = {
   approve: (runId: number) => post<ApprovalResult>(`/optimizations/${runId}/approve`),
   reject: (runId: number) => post<Run>(`/optimizations/${runId}/reject`),
   frontier: (id: number) => request<Frontier>(`/portfolios/${id}/frontier`),
+  backtest: (id: number, lambda: number) => request<Backtest>(`/portfolios/${id}/backtest?lambda=${lambda}`),
   transition: (id: number, annualGainBudget: number, years: number) =>
     post<TransitionPlan>(`/portfolios/${id}/transition-plan`, { annualGainBudget, years }),
 }

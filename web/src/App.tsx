@@ -4,6 +4,7 @@ import { useAsync } from './api/useAsync'
 import Layout from './components/Layout'
 import { ErrorBox, Loading } from './components/ui'
 import ActivityPage from './pages/ActivityPage'
+import BacktestPage from './pages/BacktestPage'
 import HarvestPage from './pages/HarvestPage'
 import OptimizePage from './pages/OptimizePage'
 import OverviewPage from './pages/OverviewPage'
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="harvest" element={<HarvestPage />} />
         <Route path="optimize" element={<OptimizePage />} />
         <Route path="transition" element={<TransitionPage />} />
+        <Route path="backtest" element={<BacktestPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="runs/:runId" element={<ProposalPage />} />
       </Route>
