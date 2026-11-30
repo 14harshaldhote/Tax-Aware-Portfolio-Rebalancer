@@ -46,3 +46,11 @@ def test_share_classes_move_almost_identically():
     df = generate_prices(UNIVERSE, START, END)
     corr = np.corrcoef(log_returns(df, "GOOGL"), log_returns(df, "GOOG"))[0, 1]
     assert corr > 0.98
+
+
+def test_missing_group_as_nan_does_not_link_unrelated_stocks():
+    # Regression: pandas turns SQL NULL into NaN, which is truthy. It must not act as a shared group.
+    universe = [SecurityInfo("XOM", "Energy", float("nan")), SecurityInfo("DUK", "Utilities", float("nan"))]
+    df = generate_prices(universe, START, END)
+    corr = np.corrcoef(log_returns(df, "XOM"), log_returns(df, "DUK"))[0, 1]
+    assert corr < 0.6

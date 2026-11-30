@@ -102,7 +102,7 @@ def generate_prices(
         variance = (beta * 0.010) ** 2 + 0.007**2 + idio_vol**2
         r = alpha + 0.5 * variance + beta * market + sector_factor[sec.sector] + rng.normal(0.0, idio_vol, n)
 
-        if sec.wash_sale_group:
+        if isinstance(sec.wash_sale_group, str) and sec.wash_sale_group:
             if sec.wash_sale_group in group_leader:
                 # Same company, different share class: almost the same return every day.
                 r = group_leader[sec.wash_sale_group] + rng.normal(0.0, 0.001, n)

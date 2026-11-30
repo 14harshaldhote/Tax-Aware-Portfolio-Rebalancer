@@ -173,7 +173,9 @@ def main() -> None:
         else:
             end = args.end or last_business_day(date.today() - timedelta(days=1))
             start = end - timedelta(days=365 * YEARS_OF_HISTORY)
-            infos = [SecurityInfo(r.ticker, r.sector, r.wash_sale_group) for r in securities.itertuples()]
+            # pandas reads SQL NULL as NaN, which is truthy: convert to None so only real groups count.
+            infos = [SecurityInfo(r.ticker, r.sector, r.wash_sale_group if isinstance(r.wash_sale_group, str) else None)
+                     for r in securities.itertuples()]
             prices = generate_prices(infos, start, end)
 
         n_prices = insert_prices(conn, prices, securities)
