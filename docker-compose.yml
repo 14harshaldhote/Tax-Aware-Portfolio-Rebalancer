@@ -1,0 +1,65 @@
+# One command brings up the whole system:  docker compose up --build
+# Day 1: Postgres, Redis, Spring API (runs Flyway migrations), quant engine, one-shot seed job.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: rebalancer
+      POSTGRES_USER: rebalancer
+      POSTGRES_PASSWORD: rebalancer
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rebalancer -d rebalancer"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]   # AOF so Redis Streams survive restarts
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./api
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rebalancer
+      SPRING_DATASOURCE_USERNAME: rebalancer
+      SPRING_DATASOURCE_PASSWORD: rebalancer
+      SPRING_DATA_REDIS_HOST: redis
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+
+  quant:
+    build: ./quant
+    environment:
+      DATABASE_URL: postgresql+psycopg://rebalancer:rebalancer@postgres:5432/rebalancer
+      REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Loads prices and the demo portfolios once. Waits for the API so Flyway has created the schema.
+  seed:
+    build: ./quant
+    command: ["python", "-m", "scripts.seed"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://rebalancer:rebalancer@postgres:5432/rebalancer
+    depends_on:
+      api: { condition: service_healthy }
+    restart: "no"
+
+volumes:
+  pgdata:
