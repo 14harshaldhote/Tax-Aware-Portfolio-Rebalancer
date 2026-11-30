@@ -297,7 +297,16 @@ def _build(conn, req: PortfolioRequest) -> optimizer.Problem:
 
 @app.post("/optimize", response_model=OptimizeResponse)
 def optimize(req: OptimizeRequest) -> OptimizeResponse:
-    """Propose trades that minimise tracking error squared + lambda x tax cost + kappa x turnover."""
+    """Propose trades that minimise tracking error squared + lambda x tax cost + kappa x turnover.
+
+    The API normally queues runs on the optimization.requested stream for the worker; this
+    synchronous endpoint stays for tools, tests and the Swagger page.
+    """
+    return run_optimization(req)
+
+
+def run_optimization(req: OptimizeRequest) -> OptimizeResponse:
+    """Solve one proposal. With a run_id, the result (or the failure) is written to optimization_run."""
     engine = db.get_engine()
     try:
         with engine.connect() as conn:
@@ -306,8 +315,9 @@ def optimize(req: OptimizeRequest) -> OptimizeResponse:
         result = optimizer.optimize(prob, optimizer.Params(req.lambda_tax, kappa, req.gain_budget))
     except Exception as e:
         if req.run_id is not None:
+            message = e.detail if isinstance(e, HTTPException) else str(e)
             with engine.begin() as conn:
-                repository.mark_run(conn, req.run_id, "FAILED", str(e)[:2000])
+                repository.mark_run(conn, req.run_id, "FAILED", str(message)[:2000])
         raise
     response = OptimizeResponse(portfolio_id=req.portfolio_id, as_of=prob.as_of, lambda_tax=req.lambda_tax,
                                 **asdict(result))

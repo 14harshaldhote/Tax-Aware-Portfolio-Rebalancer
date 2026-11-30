@@ -119,9 +119,10 @@ def current_weights(lots: list[Lot], prices: dict[int, float], cash: float) -> p
 
 
 def mark_run(conn: Connection, run_id: int, status: str, error: str | None = None) -> None:
-    conn.execute(text("UPDATE optimization_run SET status = :s, error = :e, "
-                      "completed_at = CASE WHEN :s IN ('COMPLETED', 'FAILED') THEN now() ELSE completed_at END "
-                      "WHERE id = :id"), {"s": status, "e": error, "id": run_id})
+    # One bound value used twice must have one SQL type, so cast it: Postgres refuses to guess.
+    conn.execute(text("UPDATE optimization_run SET status = CAST(:s AS varchar), error = :e, "
+                      "completed_at = CASE WHEN CAST(:s AS varchar) IN ('COMPLETED', 'FAILED') "
+                      "THEN now() ELSE completed_at END WHERE id = :id"), {"s": status, "e": error, "id": run_id})
 
 
 def save_run_result(conn: Connection, run_id: int, result_json: str, te_before: float, te_after: float,
@@ -142,3 +143,7 @@ def price_history(conn: Connection, security_ids: list[int]) -> pd.DataFrame:
         params={"ids": list(security_ids)},
     )
     return df.pivot(index="price_date", columns="security_id", values="adj_close").astype(float).sort_index()
+
+
+def run_status(conn: Connection, run_id: int) -> str | None:
+    return conn.execute(text("SELECT status FROM optimization_run WHERE id = :id"), {"id": run_id}).scalar_one_or_none()

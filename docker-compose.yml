@@ -1,5 +1,5 @@
 # One command brings up the whole system:  docker compose up --build
-# Postgres, Redis, Spring API (runs Flyway migrations), quant engine, React dashboard, one-shot seed job.
+# Postgres, Redis, Spring API (runs Flyway migrations), quant engine and worker, React dashboard, one-shot seed job.
 services:
   postgres:
     image: postgres:16-alpine
@@ -51,6 +51,18 @@ services:
     ports: ["8000:8000"]
     depends_on:
       postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  # Solves proposals from the optimization.requested Redis stream. Scale with: docker compose up --scale quant-worker=3
+  quant-worker:
+    build: ./quant
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://rebalancer:rebalancer@postgres:5432/rebalancer
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
 
   web:
     build: ./web
@@ -64,6 +76,7 @@ services:
     command: ["python", "-m", "scripts.seed"]
     environment:
       DATABASE_URL: postgresql+psycopg://rebalancer:rebalancer@postgres:5432/rebalancer
+      REDIS_URL: redis://redis:6379/0
     depends_on:
       api: { condition: service_healthy }
     restart: "no"

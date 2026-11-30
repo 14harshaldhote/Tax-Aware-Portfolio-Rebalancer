@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
@@ -12,6 +12,14 @@ export default function ProposalPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [approved, setApproved] = useState<ApprovalResult | null>(null)
+  const solving = run.data?.status === 'PENDING' || run.data?.status === 'RUNNING'
+
+  // Proposals are solved by a background worker: poll until the run leaves PENDING/RUNNING.
+  useEffect(() => {
+    if (!solving) return
+    const t = setTimeout(run.reload, 1000)
+    return () => clearTimeout(t)
+  }, [solving, run.data, run.reload])
 
   async function decide(action: 'approve' | 'reject') {
     setBusy(true)
@@ -36,7 +44,7 @@ export default function ProposalPage() {
     <>
       <PageHeader
         title={`Proposal #${r.id}`}
-        subtitle={<>λ = {r.lambdaTax} · <Badge tone={r.status === 'APPROVED' ? 'green' : r.status === 'COMPLETED' ? 'indigo' : 'red'}>{r.status}</Badge></>}
+        subtitle={<>λ = {r.lambdaTax} · <Badge tone={r.status === 'APPROVED' ? 'green' : r.status === 'COMPLETED' || solving ? 'indigo' : 'red'}>{r.status}</Badge></>}
         actions={
           r.status === 'COMPLETED' && (
             <div className="flex gap-2">
@@ -53,6 +61,12 @@ export default function ProposalPage() {
         <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
           Executed {approved.sells} sells and {approved.buys} buys. Cash is now {money2(approved.cashAfter)}.{' '}
           <Link className="underline" to={`/p/${pid}/overview`}>View portfolio</Link>
+        </div>
+      )}
+      {solving && (
+        <div className="card mb-4 flex items-center gap-3 p-5 text-sm text-slate-600">
+          <span className="h-3 w-3 animate-pulse rounded-full bg-indigo-500" />
+          The optimizer is working on this proposal. It usually takes a second or two.
         </div>
       )}
       {r.error && <ErrorBox message={r.error} />}

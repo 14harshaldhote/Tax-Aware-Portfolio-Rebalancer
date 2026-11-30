@@ -3,21 +3,26 @@ package com.taxaware.rebalancer.optimization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doThrow;
 
 import com.taxaware.rebalancer.IntegrationTestBase;
 import com.taxaware.rebalancer.common.BusinessRuleException;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ApprovalResult;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ProposeRequest;
-import com.taxaware.rebalancer.quant.QuantClient;
-import com.taxaware.rebalancer.quant.QuantEngineException;
+import com.taxaware.rebalancer.common.ServiceUnavailableException;
+import com.taxaware.rebalancer.events.StreamPublisher;
+import com.taxaware.rebalancer.events.Streams;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.data.domain.Range;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.connection.Limit;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Approval turns a stored proposal into trades. The quant engine is mocked: only the ledger is under test. */
@@ -33,8 +38,11 @@ class OptimizationServiceTest extends IntegrationTestBase {
     @Autowired
     EntityManager em;
 
-    @MockitoBean
-    QuantClient quant;
+    @MockitoSpyBean
+    StreamPublisher publisher;
+
+    @Autowired
+    StringRedisTemplate redis;
 
     long portfolioId;
     long aapl;
@@ -112,10 +120,26 @@ class OptimizationServiceTest extends IntegrationTestBase {
     }
 
     @Test
-    void aQuantFailureMarksTheRunFailed() {
-        when(quant.optimize(any())).thenThrow(new QuantEngineException("solver exploded"));
+    void proposeStoresAPendingRunAndQueuesIt() {
+        var view = service.propose(portfolioId, new ProposeRequest(0.2, null, null, null));
+
+        assertThat(view.status()).isEqualTo(RunStatus.PENDING);
+        var last = redis.opsForStream().reverseRange(Streams.OPTIMIZATION_REQUESTED, Range.unbounded(),
+                Limit.limit().count(1));
+        assertThat(last).hasSize(1);
+        assertThat(last.getFirst().getValue())
+                .containsEntry("run_id", String.valueOf(view.id()))
+                .containsEntry("portfolio_id", String.valueOf(portfolioId))
+                .containsEntry("lambda_tax", "0.2")
+                .containsEntry("kappa", "");
+    }
+
+    @Test
+    void aQueueOutageMarksTheRunFailedAndReturns503() {
+        doThrow(new RedisConnectionFailureException("down")).when(publisher).publish(any(), any());
+
         assertThatThrownBy(() -> service.propose(portfolioId, new ProposeRequest(0.05, null, null, null)))
-                .isInstanceOf(QuantEngineException.class);
+                .isInstanceOf(ServiceUnavailableException.class);
         em.flush(); // the test's own transaction wraps the service's, so flush before reading with SQL
         assertThat(jdbc.queryForObject(
                 "SELECT status FROM optimization_run WHERE portfolio_id = ? ORDER BY id DESC LIMIT 1",

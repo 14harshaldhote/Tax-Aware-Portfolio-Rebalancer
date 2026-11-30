@@ -7,3 +7,4 @@ numpy>=2.0,<3
 pandas>=2.2,<4
 scipy>=1.13,<2
 cvxpy>=1.5,<2
+redis>=5.0,<7
