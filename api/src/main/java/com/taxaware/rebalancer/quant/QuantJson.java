@@ -1,5 +1,6 @@
 package com.taxaware.rebalancer.quant;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
@@ -12,7 +13,9 @@ public class QuantJson {
     private final ObjectMapper mapper;
 
     public QuantJson(ObjectMapper objectMapper) {
-        this.mapper = objectMapper.copy().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+        // Omit nulls so the engine applies its own defaults instead of receiving an explicit null.
+        this.mapper = objectMapper.copy().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .setSerializationInclusion(JsonInclude.Include.NON_NULL);
     }
 
     public ObjectMapper mapper() {

@@ -203,7 +203,7 @@ DEFAULT_LAMBDAS = [0.0, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0]
 
 class OptimizeRequest(PortfolioRequest):
     lambda_tax: float = Field(0.05, ge=0, description="Weight on tax cost versus tracking error squared")
-    kappa: float = Field(0.0005, ge=0, description="Turnover penalty per unit of portfolio traded")
+    kappa: float | None = Field(None, ge=0, description="Turnover penalty per unit traded (default 0.0005)")
     gain_budget: float | None = Field(None, description="Cap on net realised gains in dollars")
     run_id: int | None = Field(None, description="If set, the result is saved to optimization_run")
 
@@ -302,7 +302,8 @@ def optimize(req: OptimizeRequest) -> OptimizeResponse:
     try:
         with engine.connect() as conn:
             prob = _build(conn, req)
-        result = optimizer.optimize(prob, optimizer.Params(req.lambda_tax, req.kappa, req.gain_budget))
+        kappa = req.kappa if req.kappa is not None else optimizer.Params.kappa
+        result = optimizer.optimize(prob, optimizer.Params(req.lambda_tax, kappa, req.gain_budget))
     except Exception as e:
         if req.run_id is not None:
             with engine.begin() as conn:
