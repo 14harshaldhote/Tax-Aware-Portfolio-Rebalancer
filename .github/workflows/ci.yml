@@ -20,7 +20,7 @@ jobs:
           cache-dependency-path: api/pom.xml
       - name: Tests, Checkstyle, SpotBugs and the JaCoCo coverage floor
         run: mvn -B -f api/pom.xml verify
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: api-coverage
@@ -107,7 +107,7 @@ jobs:
       - name: Service logs
         if: failure()
         run: docker compose logs --no-color api quant quant-worker web | tail -n 300
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report
