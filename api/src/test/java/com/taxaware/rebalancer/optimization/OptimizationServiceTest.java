@@ -9,11 +9,13 @@ import com.taxaware.rebalancer.IntegrationTestBase;
 import com.taxaware.rebalancer.common.BusinessRuleException;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ApprovalResult;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ProposeRequest;
+import com.taxaware.rebalancer.quant.QuantDtos.TradeOptions;
 import com.taxaware.rebalancer.common.ServiceUnavailableException;
 import com.taxaware.rebalancer.events.StreamPublisher;
 import com.taxaware.rebalancer.events.Streams;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -132,6 +134,21 @@ class OptimizationServiceTest extends IntegrationTestBase {
                 .containsEntry("portfolio_id", String.valueOf(portfolioId))
                 .containsEntry("lambda_tax", "0.2")
                 .containsEntry("kappa", "");
+    }
+
+    @Test
+    void tradeOptionsTravelWithTheRunAndTheMessage() {
+        var options = new TradeOptions(10.0, true, 0.02, 0.01, "factor", List.of(aapl));
+        var view = service.propose(portfolioId, new ProposeRequest(0.05, null, null, null, options));
+
+        var last = redis.opsForStream().reverseRange(Streams.OPTIMIZATION_REQUESTED, Range.unbounded(),
+                Limit.limit().count(1));
+        String sent = String.valueOf(last.getFirst().getValue().get("options"));
+        assertThat(sent).contains("\"spread_bps\":10.0", "\"whole_shares\":true", "\"max_sector_active\":0.02",
+                "\"risk_model\":\"factor\"", "\"excluded_ids\":[" + aapl + "]");
+        String saved = jdbc.queryForObject("SELECT params::text FROM optimization_run WHERE id = ?", String.class,
+                view.id());
+        assertThat(saved).contains("\"spread_bps\": 10.0", "\"cash_target\": 0.01");
     }
 
     @Test

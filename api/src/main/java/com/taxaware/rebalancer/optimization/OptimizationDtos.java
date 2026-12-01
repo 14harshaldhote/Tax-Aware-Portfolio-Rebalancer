@@ -1,6 +1,8 @@
 package com.taxaware.rebalancer.optimization;
 
 import com.taxaware.rebalancer.quant.QuantDtos.OptimizeResult;
+import com.taxaware.rebalancer.quant.QuantDtos.TradeOptions;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -19,7 +21,11 @@ public final class OptimizationDtos {
      * roughly 0 to 0.1 because tracking error enters squared; see the frontier endpoint.
      */
     public record ProposeRequest(@DecimalMin("0") Double lambdaTax, @DecimalMin("0") Double kappa,
-                                 @DecimalMin("0") Double gainBudget, RunKind kind) {
+                                 @DecimalMin("0") Double gainBudget, RunKind kind, @Valid TradeOptions options) {
+
+        public ProposeRequest(Double lambdaTax, Double kappa, Double gainBudget, RunKind kind) {
+            this(lambdaTax, kappa, gainBudget, kind, null);
+        }
     }
 
     public record TransitionPlanRequest(@NotNull @DecimalMin("0") Double annualGainBudget,

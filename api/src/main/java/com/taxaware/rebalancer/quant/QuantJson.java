@@ -22,6 +22,14 @@ public class QuantJson {
         return mapper;
     }
 
+    public String write(Object value) {
+        try {
+            return mapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public <T> T read(String json, Class<T> type) {
         try {
             return mapper.readValue(json, type);

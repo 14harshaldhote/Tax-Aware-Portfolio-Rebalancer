@@ -2,14 +2,19 @@ package com.taxaware.rebalancer.quant;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.taxaware.rebalancer.common.NotFoundException;
+import com.taxaware.rebalancer.quant.QuantDtos.Attribution;
+import com.taxaware.rebalancer.quant.QuantDtos.AttributionRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.Backtest;
 import com.taxaware.rebalancer.quant.QuantDtos.BacktestRequest;
+import com.taxaware.rebalancer.quant.QuantDtos.CharityPlan;
+import com.taxaware.rebalancer.quant.QuantDtos.CharityRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.Frontier;
 import com.taxaware.rebalancer.quant.QuantDtos.FrontierRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.HarvestScan;
 import com.taxaware.rebalancer.quant.QuantDtos.OptimizeRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.OptimizeResult;
 import com.taxaware.rebalancer.quant.QuantDtos.PortfolioRequest;
+import com.taxaware.rebalancer.quant.QuantDtos.RebalanceCheck;
 import com.taxaware.rebalancer.quant.QuantDtos.TrackingError;
 import com.taxaware.rebalancer.quant.QuantDtos.TrackingErrorRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.TransitionPlan;
@@ -73,6 +78,18 @@ public class QuantClient {
 
     public Backtest backtest(BacktestRequest request) {
         return post("/backtest", request, Backtest.class);
+    }
+
+    public RebalanceCheck rebalanceCheck(long portfolioId) {
+        return post("/rebalance-check", new PortfolioRequest(portfolioId, null), RebalanceCheck.class);
+    }
+
+    public Attribution attribution(AttributionRequest request) {
+        return post("/attribution", request, Attribution.class);
+    }
+
+    public CharityPlan charity(CharityRequest request) {
+        return post("/charity", request, CharityPlan.class);
     }
 
     public TrackingError trackingError(long portfolioId, Map<Long, Double> weights) {

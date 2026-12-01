@@ -7,6 +7,7 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,7 +30,10 @@ public class BacktestController {
     public Backtest backtest(@PathVariable long id,
                              @RequestParam(defaultValue = "1.0") @DecimalMin("0") @DecimalMax("10") double lambda,
                              @RequestParam(defaultValue = "21") @Min(5) @Max(252) int rebalanceDays,
-                             @RequestParam(defaultValue = "1000000") @DecimalMin("1000") double initialValue) {
-        return service.run(id, lambda, rebalanceDays, initialValue);
+                             @RequestParam(defaultValue = "1000000") @DecimalMin("1000") double initialValue,
+                             @RequestParam(defaultValue = "5") @DecimalMin("0") @DecimalMax("500") double spreadBps,
+                             @RequestParam(defaultValue = "calendar") @Pattern(regexp = "calendar|threshold")
+                             String trigger) {
+        return service.run(id, lambda, rebalanceDays, initialValue, spreadBps, trigger);
     }
 }

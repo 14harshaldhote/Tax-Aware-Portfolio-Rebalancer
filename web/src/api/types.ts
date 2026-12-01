@@ -133,6 +133,8 @@ export interface Proposal {
   cashAfter: number
   sells: LotSale[]
   buys: Buy[]
+  /** Half the bid-ask spread plus fees on these trades, dollars. Older runs don't have it. */
+  estTradingCost?: number
 }
 
 export type RunStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'APPROVED' | 'REJECTED'
@@ -245,6 +247,9 @@ export interface BacktestStrategy {
   trades: number
   harvestedLosses: number
   years: BacktestTaxYear[]
+  tradingCosts: number
+  rebalances: number
+  delistingGain: number
 }
 
 export interface Backtest {
@@ -262,6 +267,92 @@ export interface Backtest {
   taxAlphaLiquidated: number
   assumption: string
   series: { date: string; naive: number; taxAware: number }[]
+  reconstitutions: number
+  delistings: number
+  trigger: BacktestTrigger
+}
+
+export type BacktestTrigger = 'calendar' | 'threshold'
+
+export type RiskModel = 'sample' | 'ledoit_wolf' | 'factor'
+
+/** Trading constraints for a proposal; anything left out takes the engine's default. */
+export interface TradeOptions {
+  spreadBps?: number
+  wholeShares?: boolean
+  maxSectorActive?: number | null
+  cashTarget?: number
+  riskModel?: RiskModel
+}
+
+export interface Security {
+  id: number
+  ticker: string
+  name: string
+  sector: string
+  washSaleGroup: string | null
+}
+
+export interface Exclusion {
+  securityId: number
+  ticker: string
+  sector: string
+  reason: string
+}
+
+export interface RebalanceCheck {
+  portfolioId: number
+  asOf: string
+  shouldRebalance: boolean
+  reasons: string[]
+  trackingError: number
+  maxDrift: number
+  maxDriftTicker: string | null
+  harvestableLoss: number
+  cashWeight: number
+}
+
+export interface SectorAttribution {
+  sector: string
+  portfolioWeight: number
+  benchmarkWeight: number
+  portfolioReturn: number
+  benchmarkReturn: number
+  allocation: number
+  selection: number
+  interaction: number
+}
+
+export interface Attribution {
+  portfolioId: number
+  start: string
+  end: string
+  portfolioReturn: number
+  benchmarkReturn: number
+  activeReturn: number
+  sectors: SectorAttribution[]
+  assumption: string
+}
+
+export interface DonationLot {
+  lotId: number
+  securityId: number
+  ticker: string
+  acquiredOn: string
+  shares: number
+  marketValue: number
+  unrealizedGain: number
+  taxAvoided: number
+}
+
+export interface CharityPlan {
+  portfolioId: number
+  asOf: string
+  target: number
+  donatedValue: number
+  taxAvoided: number
+  lots: DonationLot[]
+  note: string
 }
 
 export interface TaxYear {

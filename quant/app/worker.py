@@ -20,6 +20,7 @@ Run more than one worker with different WORKER_NAME values and Redis splits the 
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import signal
@@ -50,9 +51,10 @@ def handle(r: redis.Redis, fields: dict[str, str], worker: str = "worker") -> st
         # Already solved, decided, failed, or being solved right now by a live worker.
         log.info("run_id=%s not claimable by %s; skipping duplicate delivery", run_id, worker)
         return "SKIPPED"
+    options = json.loads(fields["options"]) if fields.get("options") else {}
     req = OptimizeRequest(portfolio_id=int(fields["portfolio_id"]), lambda_tax=float(fields["lambda_tax"]),
                           kappa=_float(fields.get("kappa")), gain_budget=_float(fields.get("gain_budget")),
-                          run_id=run_id)
+                          run_id=run_id, **options)
     try:
         result = run_optimization(req, worker=worker)
         status, detail = "COMPLETED", f"te {result.tracking_error_before:.4f} -> {result.tracking_error_after:.4f}"

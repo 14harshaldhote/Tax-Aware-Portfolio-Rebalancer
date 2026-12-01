@@ -14,13 +14,13 @@ from app.optimizer import Problem
 LOOKBACK_DAYS = 252
 
 
-def build(conn: Connection, portfolio_id: int, as_of: date | None = None) -> Problem:
+def build(conn: Connection, portfolio_id: int, as_of: date | None = None, risk_model: str = "ledoit_wolf") -> Problem:
     """Read everything the optimizer needs. Call inside db.snapshot() so all reads agree."""
     info = repository.portfolio(conn, portfolio_id)
     as_of = as_of or repository.latest_price_date(conn)
     bench = repository.benchmark_weights(conn, info.benchmark_id)
     lots = repository.open_lots(conn, portfolio_id)
-    cov_df = risk.covariance(risk.log_returns(repository.price_matrix(conn, as_of, LOOKBACK_DAYS)))
+    cov_df = risk.estimate(risk.log_returns(repository.price_matrix(conn, as_of, LOOKBACK_DAYS)), risk_model)
     # Universe = benchmark names plus anything held; covariance must cover all of them.
     universe = sorted(set(bench.index) | {lot.security_id for lot in lots})
     cov_df = cov_df.reindex(index=universe, columns=universe)

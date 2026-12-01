@@ -80,8 +80,16 @@ public class OptimizationService {
         }
         double lambda = request.lambdaTax() != null ? request.lambdaTax() : DEFAULT_LAMBDA;
         RunKind kind = request.kind() != null ? request.kind() : RunKind.REBALANCE;
-        String params = "{\"lambda_tax\": %s, \"kappa\": %s, \"gain_budget\": %s}".formatted(
-                lambda, request.kappa(), request.gainBudget());
+        // Saved with the run (so a re-queue sends the same options) and sent to the worker.
+        Map<String, Object> paramMap = new LinkedHashMap<>();
+        paramMap.put("lambda_tax", lambda);
+        paramMap.put("kappa", request.kappa());
+        paramMap.put("gain_budget", request.gainBudget());
+        String options = request.options() == null ? null : json.write(request.options());
+        if (options != null) {
+            paramMap.put("options", request.options());
+        }
+        String params = json.write(paramMap);
 
         // Commit the PENDING run first, so the worker can always find the row the message names.
         Long maker = CurrentUser.find().map(CurrentUser::id).orElse(null);
@@ -97,6 +105,9 @@ public class OptimizationService {
         message.put("lambda_tax", lambda);
         message.put("kappa", request.kappa());
         message.put("gain_budget", request.gainBudget());
+        if (options != null) {
+            message.put("options", options);
+        }
         try {
             streams.publish(Streams.OPTIMIZATION_REQUESTED, message);
         } catch (RuntimeException e) {
