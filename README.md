@@ -5,8 +5,12 @@ Rebalances a direct-indexed equity portfolio while managing taxes: lot-level acc
 optimizer that trades tracking error against tax cost. A backtest reports the tax alpha against a
 naive rebalancer.
 
-> Portfolio project. Tax rules are simplified (flat rates, no netting rules, no state tax) and
+> Portfolio project. Tax rules are simplified (flat federal rates, no state tax, NIIT or AMT) and
 > prices are synthetic by default. Not investment or tax advice.
+
+**Docs:** [architecture](docs/architecture.md) · [quant methodology](docs/quant-methodology.md) ·
+[design decisions](docs/adr/README.md) · [operations runbook](docs/operations.md) ·
+[walkthrough and Q&A](docs/walkthrough.md)
 
 ## Architecture
 
@@ -234,3 +238,4 @@ cd web && npm test        # Vitest + React Testing Library
 | | `feature/banking-controls` | Roles in the JWT, maker-checker, hash-chained audit trail, idempotency keys, refresh and revocation, encrypted account number |
 | | `feature/tax-logic` | Wash-sale basis adjustment across households, holding-period tacking, ST/LT netting with the $3,000 offset and carryforward, corporate actions |
 | | `feature/quant-upgrades` | Trading costs, whole shares, sector limits, exclusions, cash reserve, Ledoit-Wolf and factor risk models, survivorship-free backtest with reconstitution and delistings, threshold trigger, Brinson attribution, charitable giving |
+| | `feature/docs` | Architecture and data-model diagrams, quant methodology, eight design decision records, operations runbook, walkthrough and Q&A |
