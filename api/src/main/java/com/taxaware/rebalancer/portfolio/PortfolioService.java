@@ -11,7 +11,9 @@ import com.taxaware.rebalancer.portfolio.PortfolioDtos.LotView;
 import com.taxaware.rebalancer.portfolio.PortfolioDtos.PortfolioSummary;
 import com.taxaware.rebalancer.pricing.PricePoint;
 import com.taxaware.rebalancer.pricing.PricingService;
+import com.taxaware.rebalancer.audit.AuditService;
 import com.taxaware.rebalancer.security.CurrentUser;
+import com.taxaware.rebalancer.security.FieldCipher;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
@@ -36,18 +38,34 @@ public class PortfolioService {
     private final PortfolioRepository portfolios;
     private final TaxLotRepository lots;
     private final PricingService pricing;
+    private final FieldCipher cipher;
+    private final AuditService audit;
 
-    public PortfolioService(PortfolioRepository portfolios, TaxLotRepository lots, PricingService pricing) {
+    public PortfolioService(PortfolioRepository portfolios, TaxLotRepository lots, PricingService pricing,
+                            FieldCipher cipher, AuditService audit) {
         this.portfolios = portfolios;
         this.lots = lots;
         this.pricing = pricing;
+        this.cipher = cipher;
+        this.audit = audit;
     }
 
-    /** The caller's portfolios (all of them for an admin). */
+    /** Store the custodian account number encrypted; only the last four digits ever leave the API. */
+    @Transactional
+    public PortfolioSummary setAccountNumber(long id, String accountNumber) {
+        Portfolio p = portfolio(id);
+        p.setAccountNumberEnc(cipher.encrypt(accountNumber));
+        portfolios.saveAndFlush(p);
+        // The audit row records that it changed and the masked value, never the number itself.
+        audit.record("ACCOUNT_NUMBER_SET", "portfolio", id, id, Map.of("masked", FieldCipher.mask(accountNumber)));
+        return summarise(p, lots.findOpenLots(id), pricing.latestPrices());
+    }
+
+    /** The portfolios the caller is a member of (all of them for an admin). */
     public List<PortfolioSummary> list() {
         Map<Long, PricePoint> prices = pricing.latestPrices();
         CurrentUser user = CurrentUser.get();
-        var visible = user.admin() ? portfolios.findAllByOrderByIdAsc() : portfolios.findAllByOwnerIdOrderByIdAsc(user.id());
+        var visible = user.admin() ? portfolios.findAllByOrderByIdAsc() : portfolios.findAllForMember(user.id());
         return visible.stream()
                 .map(p -> summarise(p, lots.findOpenLots(p.getId()), prices))
                 .toList();
@@ -110,7 +128,8 @@ public class PortfolioService {
         LocalDate asOf = prices.values().stream().map(PricePoint::date).max(Comparator.naturalOrder()).orElse(null);
         return new PortfolioSummary(p.getId(), p.getName(), p.getLotMethod(), asOf, p.getCash(), Money.cash(value),
                 Money.cash(value.add(p.getCash())), Money.cash(basis), Money.cash(value.subtract(basis)), open.size(),
-                p.getTaxRateSt(), p.getTaxRateLt(), p.getTlhThresholdPct());
+                p.getTaxRateSt(), p.getTaxRateLt(), p.getTlhThresholdPct(),
+                FieldCipher.mask(cipher.decrypt(p.getAccountNumberEnc())));
     }
 
     private static BigDecimal ratio(BigDecimal num, BigDecimal den) {

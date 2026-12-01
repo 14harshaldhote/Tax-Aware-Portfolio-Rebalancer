@@ -35,7 +35,10 @@ rebalancer:
   jwt:
     # HS256 needs at least 32 bytes. Override with JWT_SECRET anywhere but a laptop.
     secret: ${JWT_SECRET:local-dev-secret-change-me-0123456789abcdef}
-    ttl: 8h
+    access-ttl: 15m     # short: a leaked access token is useful for minutes, not days
+    refresh-ttl: 7d     # rotated on every use, revoked on logout
+  # AES-256 key (32 bytes, base64) for encrypted client fields. Override with DATA_KEY anywhere but a laptop.
+  data-key: ${DATA_KEY:bG9jYWwtZGV2LWRhdGEta2V5LWNoYW5nZS1tZS0wMDE=}
 
 quant:
   base-url: ${QUANT_BASE_URL:http://localhost:8000}

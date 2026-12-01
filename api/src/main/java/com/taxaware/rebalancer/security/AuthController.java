@@ -1,96 +1,126 @@
 package com.taxaware.rebalancer.security;
 
+import com.taxaware.rebalancer.audit.AuditService;
+import com.taxaware.rebalancer.security.TokenService.Tokens;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwsHeader;
-import org.springframework.security.oauth2.jwt.JwtClaimsSet;
-import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1/auth")
-@Tag(name = "Auth", description = "Log in for a bearer token")
+@Tag(name = "Auth", description = "Log in, refresh and log out")
 public class AuthController {
 
     public record LoginRequest(@NotBlank @Email String email, @NotBlank String password) {
     }
 
-    public record LoginResponse(String token, String tokenType, Instant expiresAt, String email, String role) {
+    public record RefreshRequest(@NotBlank String refreshToken) {
     }
 
-    public record Me(long userId, String email, String role) {
+    public record LogoutRequest(String refreshToken) {
     }
 
-    private record UserRow(long id, String email, String passwordHash, String role) {
+    public record LoginResponse(String token, String tokenType, Instant expiresAt, String refreshToken,
+                                Instant refreshExpiresAt, long userId, String email, List<String> roles) {
+    }
+
+    public record Me(long userId, String email, List<String> roles) {
+    }
+
+    private record UserRow(long id, String email, String passwordHash) {
     }
 
     private final JdbcTemplate jdbc;
     private final PasswordEncoder passwords;
-    private final JwtEncoder encoder;
-    private final Duration ttl;
+    private final TokenService tokens;
+    private final AuditService audit;
 
-    public AuthController(JdbcTemplate jdbc, PasswordEncoder passwords, JwtEncoder encoder,
-                          @Value("${rebalancer.jwt.ttl:8h}") Duration ttl) {
+    public AuthController(JdbcTemplate jdbc, PasswordEncoder passwords, TokenService tokens, AuditService audit) {
         this.jdbc = jdbc;
         this.passwords = passwords;
-        this.encoder = encoder;
-        this.ttl = ttl;
+        this.tokens = tokens;
+        this.audit = audit;
     }
 
     @PostMapping("/login")
-    @Operation(summary = "Exchange email and password for a JWT (demo: demo@rebalancer.local / demo1234)")
+    @Operation(summary = "Exchange email and password for an access token and a refresh token "
+            + "(demo users: demo, advisor, approver, viewer, admin @rebalancer.local / demo1234)")
     public LoginResponse login(@Valid @RequestBody LoginRequest request) {
         UserRow user = find(request.email());
         // Same answer for "no such user" and "wrong password", so the endpoint can't be used to probe emails.
         if (user == null || !passwords.matches(request.password(), user.passwordHash())) {
+            audit.recordAs(user == null ? null : user.id(), request.email(), "LOGIN_FAILED", Map.of());
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
-        Instant now = Instant.now();
-        Instant expires = now.plus(ttl);
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer("rebalancer-api")
-                .subject(String.valueOf(user.id()))
-                .issuedAt(now)
-                .expiresAt(expires)
-                .claims(c -> c.putAll(Map.of("email", user.email(), "role", user.role())))
-                .build();
-        String token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
-                .getTokenValue();
-        return new LoginResponse(token, "Bearer", expires, user.email(), user.role());
+        Tokens t = tokens.issue(user.id());
+        audit.recordAs(user.id(), user.email(), "LOGIN", Map.of("roles", t.roles()));
+        return response(user.id(), user.email(), t);
+    }
+
+    @PostMapping("/refresh")
+    @Operation(summary = "Swap a refresh token for a new access token and a new refresh token (the old one stops working)")
+    public LoginResponse refresh(@Valid @RequestBody RefreshRequest request) {
+        Tokens t = tokens.refresh(request.refreshToken());
+        long userId = Long.parseLong(JwtSubject.of(t.accessToken()));
+        String email = jdbc.queryForObject("SELECT email FROM app_user WHERE id = ?", String.class, userId);
+        return response(userId, email, t);
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Revoke this login's refresh tokens and the current access token")
+    public void logout(@AuthenticationPrincipal Jwt jwt, @RequestBody(required = false) LogoutRequest request) {
+        tokens.logout(request == null ? null : request.refreshToken(), jwt.getId(), jwt.getExpiresAt());
+        audit.recordAs(Long.parseLong(jwt.getSubject()), jwt.getClaimAsString("email"), "LOGOUT", Map.of());
     }
 
     @GetMapping("/me")
     @Operation(summary = "Who the bearer token belongs to")
     public Me me(@AuthenticationPrincipal Jwt jwt) {
-        return new Me(Long.parseLong(jwt.getSubject()), jwt.getClaimAsString("email"), jwt.getClaimAsString("role"));
+        List<String> roles = jwt.getClaimAsStringList("roles");
+        return new Me(Long.parseLong(jwt.getSubject()), jwt.getClaimAsString("email"), roles == null ? List.of() : roles);
+    }
+
+    private static LoginResponse response(long userId, String email, Tokens t) {
+        return new LoginResponse(t.accessToken(), "Bearer", t.accessExpiresAt(), t.refreshToken(), t.refreshExpiresAt(),
+                userId, email, t.roles());
     }
 
     private UserRow find(String email) {
         try {
-            return jdbc.queryForObject("SELECT id, email, password_hash, role FROM app_user WHERE lower(email) = lower(?)",
-                    (rs, i) -> new UserRow(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)), email);
+            return jdbc.queryForObject("SELECT id, email, password_hash FROM app_user WHERE lower(email) = lower(?)",
+                    (rs, i) -> new UserRow(rs.getLong(1), rs.getString(2), rs.getString(3)), email);
         } catch (EmptyResultDataAccessException e) {
             return null;
+        }
+    }
+
+    /** Reads "sub" from a token this service just signed (no need to verify our own signature). */
+    private static final class JwtSubject {
+        static String of(String token) {
+            try {
+                return com.nimbusds.jwt.SignedJWT.parse(token).getJWTClaimsSet().getSubject();
+            } catch (java.text.ParseException e) {
+                throw new IllegalStateException(e);
+            }
         }
     }
 }

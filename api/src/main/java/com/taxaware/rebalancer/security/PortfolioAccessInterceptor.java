@@ -1,6 +1,7 @@
 package com.taxaware.rebalancer.security;
 
 import com.taxaware.rebalancer.common.NotFoundException;
+import com.taxaware.rebalancer.security.Role.Permission;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
@@ -11,18 +12,23 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
- * Ownership check in one place: a user may only touch their own portfolios and the runs on them.
- *
- * <p>Every portfolio endpoint lives under /api/v1/portfolios/{id} and every run endpoint under
- * /api/v1/optimizations/{runId}, so checking the URL here covers all controllers, including ones
- * added later, without each having to remember. Someone else's portfolio answers 404, not 403, so
- * ids can't be probed for existence. Admins may see everything.
+ * Authorisation in one place, for every portfolio and run endpoint, in two steps:
+ * <ol>
+ *   <li><b>Scope</b>: is the caller a member of this portfolio (or an admin)? If not, 404, so ids
+ *       can't be probed for existence.</li>
+ *   <li><b>Permission</b>: does one of the caller's roles (from the JWT) allow this kind of call?
+ *       Reads need VIEW, approve/reject need APPROVE, any other change needs TRADE. If not, 403.</li>
+ * </ol>
+ * Every portfolio endpoint lives under /api/v1/portfolios/{id} and every run under
+ * /api/v1/optimizations/{runId}, so new endpoints are covered without having to remember.
  */
 @Component
 public class PortfolioAccessInterceptor implements HandlerInterceptor {
 
     private static final Pattern PORTFOLIO = Pattern.compile("^/api/v1/portfolios/(\\d+)(/.*)?$");
     private static final Pattern RUN = Pattern.compile("^/api/v1/optimizations/(\\d+)(/.*)?$");
+    /** POSTs that compute something but change nothing. */
+    private static final List<String> READ_ONLY_POSTS = List.of("/transition-plan");
 
     private final JdbcTemplate jdbc;
 
@@ -35,23 +41,46 @@ public class PortfolioAccessInterceptor implements HandlerInterceptor {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         Matcher p = PORTFOLIO.matcher(path);
         Matcher r = RUN.matcher(path);
+        Long portfolioId = null;
+        String what = "Portfolio";
         if (p.matches()) {
-            check("SELECT owner_id FROM portfolio WHERE id = ?", Long.parseLong(p.group(1)), "Portfolio");
+            portfolioId = Long.parseLong(p.group(1));
         } else if (r.matches()) {
-            check("SELECT p.owner_id FROM optimization_run o JOIN portfolio p ON p.id = o.portfolio_id WHERE o.id = ?",
-                    Long.parseLong(r.group(1)), "Optimisation run");
+            what = "Optimisation run";
+            List<Long> ids = jdbc.queryForList("SELECT portfolio_id FROM optimization_run WHERE id = ?", Long.class,
+                    Long.parseLong(r.group(1)));
+            if (ids.isEmpty()) {
+                throw new NotFoundException(what + " " + r.group(1) + " not found");
+            }
+            portfolioId = ids.getFirst();
+        }
+        if (portfolioId == null) {
+            return true;
+        }
+        CurrentUser user = CurrentUser.get();
+        if (!user.admin() && !isMember(portfolioId, user.id())) {
+            throw new NotFoundException(what + " " + (p.matches() ? p.group(1) : r.group(1)) + " not found");
+        }
+        Permission needed = required(request.getMethod(), path);
+        if (!user.can(needed)) {
+            throw new ForbiddenException("Your role " + user.roles() + " does not allow " + needed + " here");
         }
         return true;
     }
 
-    private void check(String sql, long id, String what) {
-        CurrentUser user = CurrentUser.get();
-        if (user.admin()) {
-            return;
+    static Permission required(String method, String path) {
+        if ("GET".equals(method) || "HEAD".equals(method) || READ_ONLY_POSTS.stream().anyMatch(path::endsWith)) {
+            return Permission.VIEW;
         }
-        List<Long> owner = jdbc.queryForList(sql, Long.class, id);
-        if (owner.isEmpty() || owner.getFirst() != user.id()) {
-            throw new NotFoundException(what + " " + id + " not found");
+        if (path.endsWith("/approve") || path.endsWith("/reject")) {
+            return Permission.APPROVE;
         }
+        return Permission.TRADE;
+    }
+
+    private boolean isMember(long portfolioId, long userId) {
+        Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM portfolio_member WHERE portfolio_id = ? AND user_id = ?",
+                Integer.class, portfolioId, userId);
+        return n != null && n > 0;
     }
 }

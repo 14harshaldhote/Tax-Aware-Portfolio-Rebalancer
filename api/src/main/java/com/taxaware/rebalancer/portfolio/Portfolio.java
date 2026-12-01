@@ -53,7 +53,15 @@ public class Portfolio {
     @Column(nullable = false)
     private Long version;
 
+    /** AES-GCM ciphertext (see FieldCipher); the clear account number is never stored. */
+    @Column(name = "account_number_enc")
+    private String accountNumberEnc;
+
     protected Portfolio() {
+    }
+
+    public void setAccountNumberEnc(String ciphertext) {
+        this.accountNumberEnc = ciphertext;
     }
 
     public void addCash(BigDecimal amount) {
@@ -71,4 +79,5 @@ public class Portfolio {
     public BigDecimal getTlhThresholdPct() { return tlhThresholdPct; }
     public LotMethod getLotMethod() { return lotMethod; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
+    public String getAccountNumberEnc() { return accountNumberEnc; }
 }

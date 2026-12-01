@@ -14,6 +14,8 @@ export interface PortfolioSummary {
   taxRateShortTerm: number
   taxRateLongTerm: number
   harvestThreshold: number
+  /** Masked, e.g. "••••6789"; stored encrypted. */
+  accountNumber: string | null
 }
 
 export interface Holding {
@@ -145,6 +147,22 @@ export interface Run {
   completedAt: string | null
   error: string | null
   proposal: Proposal | null
+  /** Maker: who asked for it. The checker (decidedBy) must be someone else. */
+  createdBy: number | null
+  decidedBy: number | null
+  decidedAt: string | null
+}
+
+export interface AuditEvent {
+  id: number
+  occurredAt: string
+  actorId: number | null
+  actorEmail: string | null
+  action: string
+  entityType: string | null
+  entityId: number | null
+  portfolioId: number | null
+  details: string
 }
 
 export interface ApprovalResult {

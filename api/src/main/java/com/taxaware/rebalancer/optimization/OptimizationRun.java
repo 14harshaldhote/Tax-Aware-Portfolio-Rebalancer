@@ -76,7 +76,23 @@ public class OptimizationRun {
     @Column(name = "based_on_version", updatable = false, insertable = false)
     private Long basedOnVersion;
 
+    /** Maker: who asked for the proposal. */
+    @Column(name = "created_by", updatable = false)
+    private Long createdBy;
+
+    /** Checker: who approved or rejected it. The database refuses decided_by = created_by. */
+    @Column(name = "decided_by")
+    private Long decidedBy;
+
+    @Column(name = "decided_at")
+    private OffsetDateTime decidedAt;
+
     protected OptimizationRun() {
+    }
+
+    public OptimizationRun(Long portfolioId, RunKind kind, BigDecimal lambdaTax, String params, Long createdBy) {
+        this(portfolioId, kind, lambdaTax, params);
+        this.createdBy = createdBy;
     }
 
     public OptimizationRun(Long portfolioId, RunKind kind, BigDecimal lambdaTax, String params) {
@@ -97,8 +113,10 @@ public class OptimizationRun {
         this.completedAt = OffsetDateTime.now();
     }
 
-    public void markDecided(RunStatus decision) {
+    public void markDecided(RunStatus decision, Long decidedBy) {
         this.status = decision;
+        this.decidedBy = decidedBy;
+        this.decidedAt = OffsetDateTime.now();
     }
 
     public Long getId() { return id; }
@@ -116,4 +134,7 @@ public class OptimizationRun {
     public String getError() { return error; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getCompletedAt() { return completedAt; }
+    public Long getCreatedBy() { return createdBy; }
+    public Long getDecidedBy() { return decidedBy; }
+    public OffsetDateTime getDecidedAt() { return decidedAt; }
 }

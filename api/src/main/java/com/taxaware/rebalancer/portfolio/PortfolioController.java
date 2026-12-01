@@ -7,7 +7,10 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,6 +42,18 @@ public class PortfolioController {
     @Operation(summary = "Positions with weight versus benchmark weight, largest first")
     public List<Holding> holdings(@PathVariable long id) {
         return service.holdings(id);
+    }
+
+    public record AccountNumberRequest(
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Pattern(regexp = "[A-Za-z0-9-]{4,34}", message = "4 to 34 letters, digits or dashes")
+            String accountNumber) {
+    }
+
+    @PutMapping("/{id}/account-number")
+    @Operation(summary = "Set the custodian account number (stored AES-256-GCM encrypted, returned masked)")
+    public PortfolioSummary setAccountNumber(@PathVariable long id, @Valid @RequestBody AccountNumberRequest request) {
+        return service.setAccountNumber(id, request.accountNumber());
     }
 
     @GetMapping("/{id}/lots")

@@ -73,11 +73,31 @@ transaction. What could go wrong, and what stops it:
 Next step if every event must arrive: a transactional outbox (write the event to a table in the
 same transaction as the trade, and relay it to Redis afterwards).
 
-### Security
+### Security and banking controls
 
-`POST /api/v1/auth/login` returns a JWT (HS256, 8 hours); every other call needs it as a bearer
-token. One interceptor checks that the portfolio or run in the URL belongs to the caller, and
-answers 404 otherwise. Set `JWT_SECRET` outside local use.
+Sign-in is our own: no external identity provider. `POST /api/v1/auth/login` returns a 15-minute
+access token (JWT, HS256) and a 7-day refresh token. The JWT's `roles` claim carries the user's
+roles, so no request needs a lookup to know what the caller may do.
+
+| Role | View | Propose and trade | Approve or reject |
+| --- | --- | --- | --- |
+| CLIENT | yes | yes | no |
+| ADVISOR | yes | yes | no |
+| APPROVER | yes | no | yes, but not their own proposals |
+| VIEWER | yes | no | no |
+| ADMIN | yes | yes | yes, plus the audit-chain check |
+
+| Control | How it works | Where |
+| --- | --- | --- |
+| Scope | A user sees only portfolios they are a member of (`portfolio_member`); anything else is 404, so ids can't be probed. Staff are added to every new portfolio by a trigger. | `PortfolioAccessInterceptor` |
+| Permission | One interceptor maps each call to VIEW, TRADE or APPROVE and checks the roles. Missing permission is 403. | `PortfolioAccessInterceptor`, `Role` |
+| Maker-checker | Whoever proposed a rebalance can't approve or reject it. The service refuses with 403, and a `CHECK (decided_by <> created_by)` constraint refuses it again if anything gets past the code. | `OptimizationService`, `V4__banking_controls.sql` |
+| Audit trail | Every login, proposal, decision and trade writes an `audit_event` row in the same transaction as the action. Rows can't be updated or deleted (trigger), and each stores SHA-256(its content + previous hash), so an edit made with the trigger switched off breaks the chain. `GET /api/v1/admin/audit/verify` finds the first broken row. | `AuditService` |
+| Idempotency | Every POST from the dashboard carries an `Idempotency-Key`. A retry with the same key gets the first response back (`Idempotent-Replayed: true`) and nothing runs twice. Same key with a different body is 422; a retry while the first is still running is 409. | `IdempotencyFilter` |
+| Token refresh and revocation | Each refresh rotates the refresh token. Presenting an already-used one means it was copied, so the whole login is revoked. Logout revokes the refresh tokens and puts the access token's id on a Redis deny list until it expires. | `TokenService`, `SecurityConfig` |
+| Encrypted client data | The custodian account number is stored AES-256-GCM encrypted (random IV, auth tag) and only ever returned masked (`••••6789`). A database dump or backup alone reveals nothing. | `FieldCipher` |
+
+Set `JWT_SECRET` and `DATA_KEY` (32 bytes, base64) outside local use; in Azure both come from Key Vault.
 
 ## Repository layout
 
@@ -103,7 +123,9 @@ docker compose up --build
 | http://localhost:8000/docs | Quant engine docs (FastAPI) |
 | http://localhost:8000/prices/summary | Loaded price history |
 
-Demo login: `demo@rebalancer.local` / `demo1234` (prefilled on the sign-in page; in Swagger, log in and press Authorize).
+Demo logins, all with password `demo1234` (one click each on the sign-in page; in Swagger, log in and press Authorize):
+`demo@` (client), `advisor@`, `approver@`, `viewer@` and `admin@rebalancer.local`. To see maker-checker,
+propose a rebalance as the client, then sign in as the approver to approve it.
 
 ### Without Docker for the apps
 
@@ -148,3 +170,5 @@ cd web && npm test        # Vitest + React Testing Library
 | 4 | `feature/day4-optimizer` | Per-lot tax-aware QP (cvxpy), proposals and approval, frontier, multi-year transition plan |
 | 5 | `feature/day5-dashboard` | React dashboard: overview, lot drill-down, harvest, frontier, proposals and approval, transition planner |
 | 6 | `feature/day6-backtest-platform` | Backtest and tax alpha, Redis cache, Redis Streams worker, JWT sign-in, Azure DevOps and GitHub Actions CI |
+| | `feature/concurrency-locks` | Row locks with a fixed order, portfolio versions, atomic worker claims, stuck-run sweeper |
+| | `feature/banking-controls` | Roles in the JWT, maker-checker, hash-chained audit trail, idempotency keys, refresh and revocation, encrypted account number |

@@ -1,10 +1,12 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { setSession } from '../api/auth'
 import ProposalPage from '../pages/ProposalPage'
 import { mockApi, renderAt } from './helpers'
 
 const run = {
   id: 7, portfolioId: 1, kind: 'REBALANCE', status: 'COMPLETED', lambdaTax: 0.05, createdAt: '', completedAt: '', error: null,
+  createdBy: 1, decidedBy: null, decidedAt: null,
   proposal: {
     portfolioId: 1, asOf: '2026-11-27', lambdaTax: 0.05, status: 'COMPLETED', trackingErrorBefore: 0.0213,
     trackingErrorAfter: 0.0132, estTaxCost: -5806, realizedShortTerm: -1000, realizedLongTerm: -20000,
@@ -14,7 +16,11 @@ const run = {
   },
 }
 
-afterEach(() => vi.unstubAllGlobals())
+beforeEach(() => setSession({ token: 't', refreshToken: null, userId: 3, email: 'approver', roles: ['APPROVER'] }))
+afterEach(() => {
+  vi.unstubAllGlobals()
+  setSession(null)
+})
 
 it('shows before/after metrics and approves the proposal', async () => {
   const calls = mockApi({
@@ -45,4 +51,13 @@ it('polls a queued proposal until the worker has solved it', async () => {
   expect(screen.queryByRole('button', { name: 'Approve and trade' })).not.toBeInTheDocument()
   expect(await screen.findByRole('button', { name: 'Approve and trade' }, { timeout: 3000 })).toBeInTheDocument()
   expect(gets).toBeGreaterThanOrEqual(2)
+})
+
+it('hides approve for the person who made the proposal (four-eyes)', async () => {
+  setSession({ token: 't', refreshToken: null, userId: 1, email: 'demo', roles: ['CLIENT', 'APPROVER'] })
+  mockApi({ '/optimizations/7': run })
+  renderAt('/p/1/runs/7', '/p/:pid/runs/:runId', <ProposalPage />)
+
+  expect(await screen.findByText(/a different approver has to sign it off/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Approve and trade' })).not.toBeInTheDocument()
 })

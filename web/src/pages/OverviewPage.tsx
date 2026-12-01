@@ -34,7 +34,7 @@ export default function OverviewPage() {
           value={risk.data ? pct(risk.data.trackingError) : '…'}
           hint="annualised, vs benchmark"
         />
-        <StatCard label="Open tax lots" value={s.openLots} hint={`ST ${pct(s.taxRateShortTerm, 0)} · LT ${pct(s.taxRateLongTerm, 0)}`} />
+        <StatCard label="Open tax lots" value={s.openLots} hint={`ST ${pct(s.taxRateShortTerm, 0)} · LT ${pct(s.taxRateLongTerm, 0)}${s.accountNumber ? ` · account ${s.accountNumber}` : ''}`} />
       </div>
 
       <div className="card mt-6 overflow-x-auto p-0">

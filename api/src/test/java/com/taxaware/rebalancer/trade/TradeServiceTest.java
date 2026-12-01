@@ -53,7 +53,7 @@ class TradeServiceTest extends IntegrationTestBase {
         aapl = jdbc.queryForObject("SELECT id FROM security WHERE ticker = 'AAPL'", Long.class);
         portfolioId = jdbc.queryForObject("""
                 INSERT INTO portfolio (owner_id, name, benchmark_id, cash, lot_method)
-                SELECT u.id, 'Test', b.id, 0, 'HIFO' FROM app_user u, benchmark b RETURNING id
+                SELECT u.id, 'Test', b.id, 0, 'HIFO' FROM app_user u, benchmark b WHERE u.email = 'demo@rebalancer.local' RETURNING id
                 """, Long.class);
         jdbc.update("INSERT INTO price_daily VALUES (?, DATE '2026-01-02', 190, 190)", aapl);
         lot("2022-03-01", "150"); // long-term, +$40/share

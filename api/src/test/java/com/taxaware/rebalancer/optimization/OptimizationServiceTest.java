@@ -56,7 +56,7 @@ class OptimizationServiceTest extends IntegrationTestBase {
         msft = id("MSFT");
         portfolioId = jdbc.queryForObject("""
                 INSERT INTO portfolio (owner_id, name, benchmark_id, cash)
-                SELECT u.id, 'Opt test', b.id, 100 FROM app_user u, benchmark b RETURNING id
+                SELECT u.id, 'Opt test', b.id, 100 FROM app_user u, benchmark b WHERE u.email = 'demo@rebalancer.local' RETURNING id
                 """, Long.class);
         jdbc.update("INSERT INTO price_daily VALUES (?, DATE '2026-01-02', 190, 190)", aapl);
         jdbc.update("INSERT INTO price_daily VALUES (?, DATE '2026-01-02', 400, 400)", msft);

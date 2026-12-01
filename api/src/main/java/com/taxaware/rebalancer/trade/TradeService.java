@@ -1,6 +1,7 @@
 package com.taxaware.rebalancer.trade;
 
 import com.taxaware.rebalancer.common.BusinessRuleException;
+import com.taxaware.rebalancer.audit.AuditService;
 import com.taxaware.rebalancer.common.Money;
 import com.taxaware.rebalancer.common.NotFoundException;
 import com.taxaware.rebalancer.instrument.Instrument;
@@ -53,10 +54,11 @@ public class TradeService {
     private final PricingService pricing;
     private final LotSelectors selectors;
     private final WashSaleService washSales;
+    private final AuditService audit;
 
     public TradeService(PortfolioRepository portfolios, TaxLotRepository lots, TradeRepository trades,
                         LotClosureRepository closures, InstrumentRepository instruments, PricingService pricing,
-                        LotSelectors selectors, WashSaleService washSales) {
+                        LotSelectors selectors, WashSaleService washSales, AuditService audit) {
         this.portfolios = portfolios;
         this.lots = lots;
         this.trades = trades;
@@ -65,6 +67,7 @@ public class TradeService {
         this.pricing = pricing;
         this.selectors = selectors;
         this.washSales = washSales;
+        this.audit = audit;
     }
 
     /** Compare what the same sale realises under every lot method, without changing anything. */
@@ -145,6 +148,10 @@ public class TradeService {
             washSales.restrictAfterLoss(portfolioId, instrument, price.date());
         }
 
+        audit.record("TRADE_SELL", "trade", trade.getId(), portfolioId, Map.of(
+                "ticker", instrument.getTicker(), "quantity", quantity, "price", price.close(), "reason", reason.name(),
+                "method", methodLabel, "runId", runId == null ? "" : runId.toString(),
+                "realizedShortTerm", outcome.realizedShortTerm(), "realizedLongTerm", outcome.realizedLongTerm()));
         log.info("SELL portfolio={} ticker={} qty={} method={} reason={} run={} realisedST={} realisedLT={}",
                 portfolioId, instrument.getTicker(), quantity, methodLabel, reason, runId,
                 outcome.realizedShortTerm(), outcome.realizedLongTerm());
@@ -178,6 +185,9 @@ public class TradeService {
         TaxLot lot = lots.save(new TaxLot(portfolioId, instrument, price.date(), quantity, price.close()));
         portfolio.addCash(cost.negate());
 
+        audit.record("TRADE_BUY", "trade", trade.getId(), portfolioId, Map.of(
+                "ticker", instrument.getTicker(), "quantity", quantity, "price", price.close(), "cost", cost,
+                "reason", reason.name(), "runId", runId == null ? "" : runId.toString()));
         log.info("BUY portfolio={} ticker={} qty={} cost={}", portfolioId, instrument.getTicker(), quantity, cost);
         return new BuyResult(trade.getId(), lot.getId(), instrument.getId(), instrument.getTicker(), price.date(),
                 quantity, price.close(), cost, portfolio.getCash());
