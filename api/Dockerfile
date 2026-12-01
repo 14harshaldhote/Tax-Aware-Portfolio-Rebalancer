@@ -10,7 +10,7 @@ COPY src ./src
 RUN mvn -q -B package -DskipTests -Dcheckstyle.skip -Dspotbugs.skip -Djacoco.skip
 
 # Runtime stage: a slim JRE only.
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /src/target/rebalancer-api-*.jar /tmp/app.jar
