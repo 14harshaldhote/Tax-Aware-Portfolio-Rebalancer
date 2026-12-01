@@ -40,15 +40,15 @@ Handling is idempotent because delivery is at-least-once.
 
 `GET /api/v1/portfolios/{id}/backtest` starts two portfolios from the same cash in the benchmark
 and rebalances them monthly over the price history: a naive rebalancer (trims overweights FIFO,
-ignores tax) and the tax-aware optimizer. On the seeded data (2 years, λ = 1):
+ignores tax) and the tax-aware optimizer. On the seeded data (2 years, λ = 1, 5 bp spread):
 
 | | Naive | Tax-aware |
 | --- | --- | --- |
-| Tax paid over the period | +$28,660 | −$59,860 (losses offset gains elsewhere) |
-| Tax if everything were sold at the end | $5,909 | $77,437 |
-| Realised tracking error | 0.25% | 2.44% |
+| Tax paid over the period | +$28,655 | −$62,723 (losses offset gains elsewhere) |
+| Tax if everything were sold at the end | $5,910 | $74,922 |
+| Realised tracking error | 0.25% | 2.43% |
 
-Tax alpha is **4.35% a year before liquidation, 0.84% after**. The gap is the honest lesson:
+Tax alpha is **4.49% a year before liquidation, 1.10% after**. The gap is the honest lesson:
 harvesting mostly *defers* tax, because replacements are bought at lower prices. Results are
 cached in Redis for 12 hours or until new prices load.
 
@@ -99,7 +99,9 @@ transaction. What could go wrong, and what stops it:
 ### Scale and resilience
 
 What changes when there are 50,000 accounts instead of three, several API instances, and
-dependencies that sometimes fail. More detail in [docs/scale.md](docs/scale.md).
+dependencies that sometimes fail. More detail in [docs/scale.md](docs/scale.md); releases, backups
+and recovery are in [docs/deployment.md](docs/deployment.md), and talking points for interviews in
+[docs/interview-prep.md](docs/interview-prep.md).
 
 | Concern | What it does | Where |
 | --- | --- | --- |
@@ -279,3 +281,4 @@ dict annotated with the wrong key type in the backtest (mypy).
 | | `feature/quant-upgrades` | Trading costs, whole shares, sector limits, exclusions, cash reserve, Ledoit-Wolf and factor risk models, survivorship-free backtest with reconstitution and delistings, threshold trigger, Brinson attribution, charitable giving |
 | | `feature/code-quality` | Checkstyle, SpotBugs and JaCoCo floors; ruff, mypy and pytest-cov; ESLint and Vitest coverage; pre-commit and .editorconfig |
 | | `feature/scale` | Transactional outbox, dead-letter streams, circuit breaker and retry, nightly review batch with ShedLock, API v2 paging, partitioned prices, read-replica routing, market-data checks, Prometheus, Grafana and tracing |
+| | `feature/interview-prep` | Interview prep notes, deployment, backups and recovery (RPO/RTO, blue-green, expand/contract migrations); backtest numbers refreshed |
