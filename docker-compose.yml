@@ -12,6 +12,8 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rebalancer -d rebalancer"]
       interval: 5s
+      start_interval: 1s    # check every second while starting, so dependants start as soon as it's up
+      start_period: 30s
       timeout: 3s
       retries: 20
 
@@ -22,6 +24,8 @@ services:
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
+      start_interval: 1s
+      start_period: 30s
       timeout: 3s
       retries: 20
 
@@ -41,6 +45,8 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost:8080/actuator/health | grep -q UP"]
       interval: 10s
+      start_interval: 1s    # the dashboard and seed job wait on this: don't add up to 10 s after the API is ready
+      start_period: 60s
       timeout: 3s
       retries: 30
 

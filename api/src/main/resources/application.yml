@@ -20,6 +20,8 @@ spring:
   data:
     redis:
       host: ${SPRING_DATA_REDIS_HOST:localhost}
+      repositories:
+        enabled: false   # Redis is a cache and a stream here, not a repository store: skip the scan at startup
 
 management:
   endpoints:
