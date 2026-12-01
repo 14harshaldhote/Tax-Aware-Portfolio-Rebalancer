@@ -21,6 +21,7 @@ import com.taxaware.rebalancer.security.ForbiddenException;
 import com.taxaware.rebalancer.trade.TradeDtos.BuyRequest;
 import com.taxaware.rebalancer.trade.TradeReason;
 import com.taxaware.rebalancer.trade.TradeService;
+import com.taxaware.rebalancer.washsale.WashSaleService;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -56,10 +57,12 @@ public class OptimizationService {
     private final StreamPublisher streams;
     private final ApplicationEventPublisher events;
     private final AuditService audit;
+    private final WashSaleService washSales;
 
     public OptimizationService(OptimizationRunRepository runs, PortfolioRepository portfolios, QuantJson json,
                                TradeService trades, TransactionTemplate tx, StreamPublisher streams,
-                               ApplicationEventPublisher events, AuditService audit) {
+                               ApplicationEventPublisher events, AuditService audit,
+                               WashSaleService washSales) {
         this.runs = runs;
         this.portfolios = portfolios;
         this.json = json;
@@ -68,6 +71,7 @@ public class OptimizationService {
         this.streams = streams;
         this.events = events;
         this.audit = audit;
+        this.washSales = washSales;
     }
 
     public RunView propose(long portfolioId, ProposeRequest request) {
@@ -121,7 +125,8 @@ public class OptimizationService {
      * <ol>
      *   <li>the run row (SELECT ... FOR UPDATE): a double-click or two tabs approving the same run
      *       queue up here; the second one then sees APPROVED and is refused;</li>
-     *   <li>the portfolio row: every trade, manual or approved, takes this lock, so trades on one
+     *   <li>the household's portfolio rows, in id order (a wash sale can touch a sibling account):
+     *       every trade, manual or approved, takes these locks, so trades on one
      *       portfolio happen one at a time.</li>
      * </ol>
      * Holding the portfolio lock, the proposal's version is compared with the portfolio's. If anything
@@ -136,8 +141,11 @@ public class OptimizationService {
             throw new BusinessRuleException("Run " + runId + " is " + run.getStatus() + "; only COMPLETED runs can be approved");
         }
         Long checker = fourEyes(run);
-        Portfolio portfolio = portfolios.findByIdForUpdate(run.getPortfolioId())
-                .orElseThrow(() -> new NotFoundException("Portfolio " + run.getPortfolioId() + " not found"));
+        // The whole household, in id order: the trades below may adjust lots in a sibling account.
+        Portfolio portfolio = washSales.lockHousehold(run.getPortfolioId());
+        if (portfolio == null) {
+            throw new NotFoundException("Portfolio " + run.getPortfolioId() + " not found");
+        }
         if (run.getBasedOnVersion() != null && !run.getBasedOnVersion().equals(portfolio.getVersion())) {
             throw new ConflictException("Portfolio " + portfolio.getId() + " has traded since proposal " + runId
                     + " was made (version " + run.getBasedOnVersion() + ", now " + portfolio.getVersion()

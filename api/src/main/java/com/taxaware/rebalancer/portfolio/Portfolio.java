@@ -54,6 +54,17 @@ public class Portfolio {
     private Long version;
 
     /** AES-GCM ciphertext (see FieldCipher); the clear account number is never stored. */
+    @Column(name = "household_id", insertable = false, updatable = false)
+    private Long householdId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_type", nullable = false, insertable = false, updatable = false)
+    private AccountType accountType;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "wash_sale_policy", nullable = false, insertable = false, updatable = false)
+    private WashSalePolicy washSalePolicy;
+
     @Column(name = "account_number_enc")
     private String accountNumberEnc;
 
@@ -80,4 +91,16 @@ public class Portfolio {
     public LotMethod getLotMethod() { return lotMethod; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public String getAccountNumberEnc() { return accountNumberEnc; }
+    public Long getHouseholdId() { return householdId; }
+    public AccountType getAccountType() { return accountType; }
+    public WashSalePolicy getWashSalePolicy() { return washSalePolicy; }
+
+    public enum AccountType { TAXABLE, IRA }
+
+    public enum WashSalePolicy {
+        /** Allow the trade; carry the disallowed loss into the replacement lot. */
+        ADJUST,
+        /** Refuse trades that would wash. */
+        BLOCK
+    }
 }

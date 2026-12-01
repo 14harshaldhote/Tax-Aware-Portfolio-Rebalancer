@@ -112,7 +112,7 @@ public class PortfolioService {
             BigDecimal basis = l.getOpenQty().multiply(l.getCostBasisPerShare());
             BigDecimal gainPct = ratio(price.subtract(l.getCostBasisPerShare()), l.getCostBasisPerShare());
             return new LotView(l.getId(), l.getInstrument().getId(), l.getInstrument().getTicker(), l.getAcquiredOn(),
-                    ChronoUnit.DAYS.between(l.getAcquiredOn(), asOf), TaxTerm.of(l.getAcquiredOn(), asOf),
+                    ChronoUnit.DAYS.between(l.getHoldingSince(), asOf), TaxTerm.of(l.getHoldingSince(), asOf),
                     l.getQuantity(), l.getOpenQty(), l.getCostBasisPerShare(), price, Money.cash(value),
                     Money.cash(value.subtract(basis)), gainPct);
         }).toList();

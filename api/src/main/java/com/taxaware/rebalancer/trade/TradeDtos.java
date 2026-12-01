@@ -45,12 +45,14 @@ public final class TradeDtos {
                               List<SaleOutcome> outcomes) {
     }
 
+    /** {@code disallowedLoss}: the part of this sale's loss deferred by the wash-sale rule (0 if none). */
     public record SellResult(Long tradeId, Long securityId, String ticker, LocalDate tradeDate, SaleOutcome outcome,
-                             BigDecimal cashAfter) {
+                             BigDecimal cashAfter, BigDecimal disallowedLoss, int washSaleMatches) {
     }
 
     public record BuyResult(Long tradeId, Long lotId, Long securityId, String ticker, LocalDate tradeDate,
-                            BigDecimal quantity, BigDecimal price, BigDecimal cost, BigDecimal cashAfter) {
+                            BigDecimal quantity, BigDecimal price, BigDecimal cost, BigDecimal cashAfter,
+                            int washSaleMatches) {
     }
 
     public record TradeView(Long id, LocalDate tradeDate, TradeSide side, Long securityId, String ticker,

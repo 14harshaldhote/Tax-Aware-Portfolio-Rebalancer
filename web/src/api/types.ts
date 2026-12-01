@@ -263,3 +263,55 @@ export interface Backtest {
   assumption: string
   series: { date: string; naive: number; taxAware: number }[]
 }
+
+export interface TaxYear {
+  year: number
+  shortTerm: number
+  longTerm: number
+  carryInShortTerm: number
+  carryInLongTerm: number
+  netShortTerm: number
+  netLongTerm: number
+  ordinaryIncomeOffset: number
+  carryForwardShortTerm: number
+  carryForwardLongTerm: number
+  dividends: number
+  washSaleDeferred: number
+  washSaleLostInIra: number
+  estimatedTax: number
+}
+
+export interface TaxSummary {
+  householdId: number | null
+  household: string | null
+  accounts: { id: number; name: string; accountType: 'TAXABLE' | 'IRA' }[]
+  rateShortTerm: number
+  rateLongTerm: number
+  years: TaxYear[]
+}
+
+export interface WashSale {
+  id: number
+  matchedAt: string
+  ticker: string
+  saleDate: string
+  lossPortfolioId: number
+  replacementLotId: number
+  replacementPortfolioId: number
+  replacementBought: string
+  shares: number
+  disallowedLoss: number
+  permanent: boolean
+}
+
+export interface CorporateAction {
+  id: number
+  ticker: string
+  kind: 'SPLIT' | 'CASH_DIVIDEND' | 'STOCK_MERGER' | 'SPINOFF'
+  exDate: string
+  ratio: number | null
+  cashPerShare: number | null
+  newTicker: string | null
+  basisAllocation: number | null
+  portfolios: number
+}

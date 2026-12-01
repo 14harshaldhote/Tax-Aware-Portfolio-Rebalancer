@@ -73,6 +73,17 @@ transaction. What could go wrong, and what stops it:
 Next step if every event must arrive: a transactional outbox (write the event to a table in the
 same transaction as the trade, and relay it to Redis afterwards).
 
+### Tax rules
+
+| Rule | How it works | Where |
+| --- | --- | --- |
+| Wash sales, basis adjustment | A loss sale matched to a purchase of the same or a substantially identical security (GOOG/GOOGL) within 30 days before or after is not refused: the disallowed loss is added to the replacement shares' basis and the sold shares' holding period is tacked on. Matching is share for share, earliest first; a bigger replacement lot is split so only the replacement shares change. Each match is a `wash_sale_event` row (Form 8949 code W). `BLOCK` per portfolio keeps the old refuse-instead behaviour. | `WashSaleService` |
+| Households | The rule applies to the taxpayer, not the account: matching, the restricted list and trade locks cover every portfolio in the household. A replacement bought in an IRA has no basis to carry the loss into, so the loss is lost for good (`permanent`). | `WashSaleService`, `V5__tax_logic.sql` |
+| Netting and carryforward | Per household and year: short- and long-term results plus last year's carryforward, a loss on one side offsets a gain on the other, a net loss offsets up to $3,000 of ordinary income (short-term first), and the rest carries forward keeping its character. Recomputed from the first year each time, so a late wash-sale match flows through. IRA activity is excluded. | `CapitalLossNetting`, `TaxSummaryService` |
+| Corporate actions | Splits (shares x ratio, basis / ratio), cash dividends (cash in, counted as income), stock mergers (exchange, basis and holding period carry over, nothing realised) and spin-offs (the issuer's basis allocation moves to the new lots). Applied to every holder in one transaction, once per portfolio, bumping versions so stale proposals are refused. | `CorporateActionService` |
+
+The dashboard's Taxes tab shows the year-by-year netting, the wash-sale matches across accounts and the corporate actions.
+
 ### Security and banking controls
 
 Sign-in is our own: no external identity provider. `POST /api/v1/auth/login` returns a 15-minute
@@ -195,3 +206,4 @@ cd web && npm test        # Vitest + React Testing Library
 | 6 | `feature/day6-backtest-platform` | Backtest and tax alpha, Redis cache, Redis Streams worker, JWT sign-in, Azure DevOps and GitHub Actions CI |
 | | `feature/concurrency-locks` | Row locks with a fixed order, portfolio versions, atomic worker claims, stuck-run sweeper |
 | | `feature/banking-controls` | Roles in the JWT, maker-checker, hash-chained audit trail, idempotency keys, refresh and revocation, encrypted account number |
+| | `feature/tax-logic` | Wash-sale basis adjustment across households, holding-period tacking, ST/LT netting with the $3,000 offset and carryforward, corporate actions |

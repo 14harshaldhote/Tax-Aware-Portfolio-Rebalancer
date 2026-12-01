@@ -9,6 +9,7 @@ const tabs = [
   { to: 'optimize', label: 'Optimize' },
   { to: 'transition', label: 'Transition' },
   { to: 'backtest', label: 'Backtest' },
+  { to: 'taxes', label: 'Taxes' },
   { to: 'activity', label: 'Activity' },
 ]
 

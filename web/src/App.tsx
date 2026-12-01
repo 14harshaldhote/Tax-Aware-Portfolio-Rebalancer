@@ -12,6 +12,7 @@ import LoginPage from './pages/LoginPage'
 import OptimizePage from './pages/OptimizePage'
 import OverviewPage from './pages/OverviewPage'
 import ProposalPage from './pages/ProposalPage'
+import TaxPage from './pages/TaxPage'
 import TransitionPage from './pages/TransitionPage'
 
 function Home() {
@@ -39,6 +40,7 @@ export default function App() {
         <Route path="optimize" element={<OptimizePage />} />
         <Route path="transition" element={<TransitionPage />} />
         <Route path="backtest" element={<BacktestPage />} />
+        <Route path="taxes" element={<TaxPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="runs/:runId" element={<ProposalPage />} />
       </Route>
