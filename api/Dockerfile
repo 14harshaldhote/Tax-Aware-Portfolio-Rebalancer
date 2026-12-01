@@ -1,6 +1,6 @@
 # Build stage: compile and package the jar with Maven. The package step also runs Spring AOT,
 # which works out the bean graph at build time instead of on every start.
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 WORKDIR /src
 COPY pom.xml .
 RUN mvn -q -B dependency:go-offline
@@ -10,7 +10,7 @@ COPY src ./src
 RUN mvn -q -B package -DskipTests -Dcheckstyle.skip -Dspotbugs.skip -Djacoco.skip
 
 # Runtime stage: a slim JRE only.
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /src/target/rebalancer-api-*.jar /tmp/app.jar
