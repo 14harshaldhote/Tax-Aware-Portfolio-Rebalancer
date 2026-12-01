@@ -1,0 +1,78 @@
+# Operations runbook
+
+What to check, and what to do, when the system misbehaves. The commands assume `docker compose`
+locally. In a deployment the same SQL and endpoints apply.
+
+## Health
+
+| Check | Healthy |
+| --- | --- |
+| `GET :8080/actuator/health` | `{"status":"UP"}` (includes the database and Redis) |
+| `GET :8000/health` | `{"status":"ok","database":"up"}`; `degraded` means the engine can't reach Postgres |
+| `docker compose ps` | every service `healthy`; `seed` exits 0 after loading prices |
+| `GET /api/v1/admin/audit/verify` (admin) | `{"valid": true, ...}` |
+
+## A proposal is stuck in PENDING or RUNNING
+
+1. Is a worker running? `docker compose ps quant-worker` and `docker compose logs quant-worker`.
+2. Is the message there? `docker compose exec redis redis-cli XINFO GROUPS optimization.requested`.
+   `pending` above 0 for long means a worker took it and died. It is handed out again after 60 s.
+3. The **sweeper** in the API re-queues runs stuck for 2 minutes and fails them after 30
+   (`rebalancer.sweeper.*`). Its log line is `Sweeper: re-queued N stuck runs`.
+4. To look by hand:
+   ```sql
+   SELECT id, status, claimed_by, claimed_at, created_at, error
+   FROM optimization_run WHERE status IN ('PENDING','RUNNING') ORDER BY id;
+   ```
+   Don't flip a status by hand. Let the sweeper do it, because it also re-publishes the message.
+
+## An approval fails
+
+| Message | Meaning | Action |
+| --- | --- | --- |
+| 409 `Portfolio N has traded since proposal M` | The portfolio version moved: a trade, corporate action or sibling wash sale | Ask for a new proposal |
+| 403 `Four-eyes rule: you proposed run M` | The maker tried to approve their own run | A different APPROVER or ADMIN approves |
+| 422 `Insufficient cash` / `Lot N has only X shares open` | The proposal no longer fits the holdings | New proposal |
+| 422 `only COMPLETED runs can be approved` | Already approved, rejected, failed or still solving | Check the run's status |
+| Error after about 5 s | `lock_timeout`: another transaction held the household's locks | Retry. If it repeats, look for a long transaction (below) |
+
+```sql
+-- who is holding locks right now
+SELECT pid, state, now() - xact_start AS age, left(query, 80)
+FROM pg_stat_activity WHERE state <> 'idle' ORDER BY xact_start;
+```
+
+## The audit chain reports `valid: false`
+
+`firstBrokenId` is the first row whose hash doesn't match its content plus the previous hash. That
+means a row was edited or deleted outside the application, which is an incident. Keep the database
+as is, take a snapshot, and compare with the latest backup. The table refuses `UPDATE` and `DELETE`,
+so this needs superuser access.
+
+## Prices and caches
+
+- A new price load publishes `prices.eod.loaded`, and the API clears cached backtests.
+- To clear by hand: `redis-cli --scan --pattern 'rebalancer:backtest*' | xargs redis-cli del`.
+- A stock split must be recorded as a corporate action (`POST /api/v1/admin/corporate-actions`),
+  or lots keep the pre-split quantity. Prices use `adj_close` for returns, so risk numbers are
+  right either way.
+
+## Secrets and keys
+
+| Secret | Env var | Rotation |
+| --- | --- | --- |
+| JWT signing key (≥ 32 bytes) | `JWT_SECRET` | Changing it signs everyone out. Refresh tokens survive, so clients just sign in again |
+| Field encryption key (AES-256, base64) | `DATA_KEY` | Ciphertexts are prefixed `v1:`. To rotate, add a `v2` key and re-encrypt on read, then retire `v1` |
+| Database password | `SPRING_DATASOURCE_PASSWORD`, `DATABASE_URL` | Standard |
+
+The defaults in `application.yml` are for local use only.
+
+## Logs worth grepping
+
+| Line | Where | Means |
+| --- | --- | --- |
+| `Queued optimisation run` | API | A proposal was accepted |
+| `run_id=... not claimable` | worker | A duplicate delivery, safely skipped |
+| `no longer owned by this worker` | worker | Another worker took over; this result was discarded |
+| `Wash sale: closure ... washed by lot` | API | A loss was deferred into a replacement lot |
+| `Replaying idempotent response` | API | A client retried a POST; the first response was returned |
