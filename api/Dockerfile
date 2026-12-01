@@ -5,7 +5,9 @@ WORKDIR /src
 COPY pom.xml .
 RUN mvn -q -B dependency:go-offline
 COPY src ./src
-RUN mvn -q -B package -DskipTests
+# Checkstyle, SpotBugs and the coverage floor already run in CI's `mvn verify`; the image only
+# needs the jar, so skip them here (their config files are not copied into the build context).
+RUN mvn -q -B package -DskipTests -Dcheckstyle.skip -Dspotbugs.skip -Djacoco.skip
 
 # Runtime stage: a slim JRE only.
 FROM eclipse-temurin:21-jre
