@@ -14,7 +14,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
  * One real Postgres and one real Redis for all integration tests. The container is started once per JVM and the
  * Spring context is cached, so adding more test classes stays fast.
  */
-@SpringBootTest
+@SpringBootTest(properties = "rebalancer.sweeper.interval=1h")  // tests call the sweeper directly
 @AutoConfigureMockMvc
 public abstract class IntegrationTestBase {
 

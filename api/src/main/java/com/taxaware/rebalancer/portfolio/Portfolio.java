@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
@@ -47,6 +48,11 @@ public class Portfolio {
     @Column(name = "created_at", insertable = false, updatable = false)
     private OffsetDateTime createdAt;
 
+    /** Bumped by every trade (each one changes cash); proposals are checked against it on approval. */
+    @Version
+    @Column(nullable = false)
+    private Long version;
+
     protected Portfolio() {
     }
 
@@ -55,6 +61,7 @@ public class Portfolio {
     }
 
     public Long getId() { return id; }
+    public Long getVersion() { return version; }
     public Long getOwnerId() { return ownerId; }
     public String getName() { return name; }
     public Long getBenchmarkId() { return benchmarkId; }

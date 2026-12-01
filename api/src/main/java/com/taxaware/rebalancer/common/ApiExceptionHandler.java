@@ -21,6 +21,11 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_ENTITY, "Business rule violated", e.getMessage());
     }
 
+    @ExceptionHandler(ConflictException.class)
+    ProblemDetail conflict(ConflictException e) {
+        return problem(HttpStatus.CONFLICT, "Conflict", e.getMessage());
+    }
+
     @ExceptionHandler(ServiceUnavailableException.class)
     ProblemDetail unavailable(ServiceUnavailableException e) {
         return problem(HttpStatus.SERVICE_UNAVAILABLE, "Service unavailable", e.getMessage());
@@ -34,6 +39,18 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ResourceAccessException.class)
     ProblemDetail quantUnreachable(ResourceAccessException e) {
         return problem(HttpStatus.BAD_GATEWAY, "Quant engine unreachable", e.getMessage());
+    }
+
+    /** A concurrent update won the race on a @Version row; the caller should reload and retry. */
+    @ExceptionHandler(org.springframework.orm.ObjectOptimisticLockingFailureException.class)
+    ProblemDetail optimisticLock(RuntimeException e) {
+        return problem(HttpStatus.CONFLICT, "Conflict", "The data changed while you were working on it; reload and try again");
+    }
+
+    /** Waited longer than lock_timeout for a row another request holds (e.g. a long approval). */
+    @ExceptionHandler(org.springframework.dao.PessimisticLockingFailureException.class)
+    ProblemDetail lockTimeout(RuntimeException e) {
+        return problem(HttpStatus.CONFLICT, "Busy", "This portfolio is being changed by another request; try again in a moment");
     }
 
     private static ProblemDetail problem(HttpStatus status, String title, String detail) {

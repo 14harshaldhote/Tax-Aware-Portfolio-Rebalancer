@@ -32,7 +32,9 @@ public class BacktestService {
         this.portfolios = portfolios;
     }
 
-    @Cacheable(cacheNames = CacheConfig.BACKTEST, key = "#portfolioId + ':' + #lambdaTax + ':' + #rebalanceDays + ':' + #initialValue")
+    // sync = true: if ten requests miss at once, one computes and nine wait for it (per API instance)
+    // instead of ten identical 1-second backtests hitting the quant engine (a "cache stampede").
+    @Cacheable(cacheNames = CacheConfig.BACKTEST, sync = true, key = "#portfolioId + ':' + #lambdaTax + ':' + #rebalanceDays + ':' + #initialValue")
     public Backtest run(long portfolioId, double lambdaTax, int rebalanceDays, double initialValue) {
         if (!portfolios.existsById(portfolioId)) {
             throw new NotFoundException("Portfolio " + portfolioId + " not found");

@@ -113,7 +113,7 @@ def health() -> Health:
 @app.get("/prices/summary", response_model=PriceSummary)
 def price_summary() -> PriceSummary:
     """How much price history is loaded. Handy to confirm the seed or nightly ingest ran."""
-    with db.get_engine().connect() as conn:
+    with db.snapshot() as conn:
         row = conn.execute(
             text("SELECT COUNT(DISTINCT security_id), COUNT(*), MIN(price_date), MAX(price_date) FROM price_daily")
         ).one()
@@ -127,7 +127,7 @@ def price_summary() -> PriceSummary:
 @app.post("/risk/tracking-error", response_model=TrackingErrorResponse)
 def tracking_error(req: TrackingErrorRequest) -> TrackingErrorResponse:
     """Ex-ante tracking error of the current (or given) weights against the portfolio's benchmark."""
-    with db.get_engine().connect() as conn:
+    with db.snapshot() as conn:
         try:
             info = repository.portfolio(conn, req.portfolio_id)
             as_of = req.as_of or repository.latest_price_date(conn)
@@ -155,7 +155,7 @@ def tracking_error(req: TrackingErrorRequest) -> TrackingErrorResponse:
 def harvest_scan(req: PortfolioRequest) -> HarvestScanResponse:
     """Lots whose loss beats the portfolio's threshold, the tax each would save, wash-sale status and
     the three most correlated same-sector replacements."""
-    with db.get_engine().connect() as conn:
+    with db.snapshot() as conn:
         try:
             info = repository.portfolio(conn, req.portfolio_id)
             as_of = req.as_of or repository.latest_price_date(conn)
@@ -185,7 +185,7 @@ def harvest_scan(req: PortfolioRequest) -> HarvestScanResponse:
 @app.get("/risk/correlations/{security_id}", response_model=list[CorrelatedOut])
 def correlated(security_id: int, top: int = 5) -> list[CorrelatedOut]:
     """The most correlated other securities over the last year, across all sectors."""
-    with db.get_engine().connect() as conn:
+    with db.snapshot() as conn:
         as_of = repository.latest_price_date(conn)
         corr = risk.correlation(risk.log_returns(repository.price_matrix(conn, as_of, LOOKBACK_DAYS)))
         secs = repository.securities(conn)
@@ -305,11 +305,15 @@ def optimize(req: OptimizeRequest) -> OptimizeResponse:
     return run_optimization(req)
 
 
-def run_optimization(req: OptimizeRequest) -> OptimizeResponse:
-    """Solve one proposal. With a run_id, the result (or the failure) is written to optimization_run."""
+def run_optimization(req: OptimizeRequest, worker: str | None = None) -> OptimizeResponse:
+    """Solve one proposal. With a run_id, the result (or the failure) is written to optimization_run.
+
+    With a worker name, the writes only land while that worker still owns the run (see
+    repository.claim_run): a worker that lost its claim must not overwrite the new owner's result.
+    """
     engine = db.get_engine()
     try:
-        with engine.connect() as conn:
+        with db.snapshot() as conn:
             prob = _build(conn, req)
         kappa = req.kappa if req.kappa is not None else optimizer.Params.kappa
         result = optimizer.optimize(prob, optimizer.Params(req.lambda_tax, kappa, req.gain_budget))
@@ -317,22 +321,32 @@ def run_optimization(req: OptimizeRequest) -> OptimizeResponse:
         if req.run_id is not None:
             message = e.detail if isinstance(e, HTTPException) else str(e)
             with engine.begin() as conn:
-                repository.mark_run(conn, req.run_id, "FAILED", str(message)[:2000])
+                repository.mark_run(conn, req.run_id, "FAILED", str(message)[:2000], owner=worker)
         raise
     response = OptimizeResponse(portfolio_id=req.portfolio_id, as_of=prob.as_of, lambda_tax=req.lambda_tax,
                                 **asdict(result))
     if req.run_id is not None:
         with engine.begin() as conn:
-            repository.save_run_result(conn, req.run_id, response.model_dump_json(), result.tracking_error_before,
-                                       result.tracking_error_after, result.est_tax_cost,
-                                       -min(result.est_tax_cost, 0.0))
+            saved = repository.save_run_result(conn, req.run_id, response.model_dump_json(),
+                                               result.tracking_error_before, result.tracking_error_after,
+                                               result.est_tax_cost, -min(result.est_tax_cost, 0.0),
+                                               based_on_version=prob.portfolio_version, owner=worker)
+        if not saved:
+            raise RunNotOwned(req.run_id)
     return response
+
+
+class RunNotOwned(Exception):
+    """The run was claimed by another worker (or decided) while this one was solving; result discarded."""
+
+    def __init__(self, run_id: int):
+        super().__init__(f"run {run_id} is no longer owned by this worker; result discarded")
 
 
 @app.post("/optimize/frontier", response_model=FrontierResponse)
 def frontier(req: FrontierRequest) -> FrontierResponse:
     """The tax-efficient frontier: tracking error against tax cost as lambda varies."""
-    with db.get_engine().connect() as conn:
+    with db.snapshot() as conn:
         prob = _build(conn, req)
     points = []
     te_now = None
@@ -349,7 +363,7 @@ def frontier(req: FrontierRequest) -> FrontierResponse:
 @app.post("/transition", response_model=TransitionResponse)
 def transition(req: TransitionRequest) -> TransitionResponse:
     """Plan a move into the index over several years, realising at most the budget in net gains each year."""
-    with db.get_engine().connect() as conn:
+    with db.snapshot() as conn:
         prob = _build(conn, req)
     plan = optimizer.transition(prob, optimizer.Params(lambda_tax=req.lambda_tax, gain_budget=req.annual_gain_budget),
                                 req.years)
@@ -416,7 +430,7 @@ class BacktestResponse(BaseModel):
 @app.post("/backtest", response_model=BacktestResponse)
 def run_backtest(req: BacktestRequest) -> BacktestResponse:
     """Naive rebalancer vs the tax-aware optimizer over the stored price history, from cash."""
-    with db.get_engine().connect() as conn:
+    with db.snapshot() as conn:
         try:
             info = repository.portfolio(conn, req.portfolio_id)
         except repository.NotFound as e:

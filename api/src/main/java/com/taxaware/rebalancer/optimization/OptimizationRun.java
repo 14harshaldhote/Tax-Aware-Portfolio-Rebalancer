@@ -10,14 +10,20 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
  * One optimisation proposal. Spring creates it, the quant engine fills in the result, a person
  * approves or rejects it. Approval is what turns a proposal into trades.
+ *
+ * <p>The quant worker writes this row too (status, result, claim columns). {@code @DynamicUpdate}
+ * makes Hibernate write only the columns Spring changed, so it can never overwrite the worker's
+ * result with stale values it loaded earlier. The claim columns are not mapped at all.
  */
 @Entity
+@DynamicUpdate
 @Table(name = "optimization_run")
 public class OptimizationRun {
 
@@ -67,6 +73,9 @@ public class OptimizationRun {
     @Column(name = "completed_at")
     private OffsetDateTime completedAt;
 
+    @Column(name = "based_on_version", updatable = false, insertable = false)
+    private Long basedOnVersion;
+
     protected OptimizationRun() {
     }
 
@@ -94,6 +103,7 @@ public class OptimizationRun {
 
     public Long getId() { return id; }
     public Long getPortfolioId() { return portfolioId; }
+    public Long getBasedOnVersion() { return basedOnVersion; }
     public RunKind getKind() { return kind; }
     public RunStatus getStatus() { return status; }
     public BigDecimal getLambdaTax() { return lambdaTax; }

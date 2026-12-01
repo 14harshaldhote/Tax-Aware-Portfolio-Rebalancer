@@ -22,6 +22,7 @@ class PortfolioInfo:
     benchmark_id: int
     cash: float
     settings: TaxSettings
+    version: int = 0      # bumped by the API on every trade; stored on proposals for the approval check
 
 
 def latest_price_date(conn: Connection) -> date:
@@ -33,14 +34,14 @@ def latest_price_date(conn: Connection) -> date:
 
 def portfolio(conn: Connection, portfolio_id: int) -> PortfolioInfo:
     row = conn.execute(
-        text("SELECT id, name, benchmark_id, cash, tax_rate_st, tax_rate_lt, tlh_threshold_pct "
+        text("SELECT id, name, benchmark_id, cash, tax_rate_st, tax_rate_lt, tlh_threshold_pct, version "
              "FROM portfolio WHERE id = :id"),
         {"id": portfolio_id},
     ).one_or_none()
     if row is None:
         raise NotFound(f"Portfolio {portfolio_id} not found")
     return PortfolioInfo(row[0], row[1], row[2], float(row[3]),
-                         TaxSettings(float(row[4]), float(row[5]), float(row[6])))
+                         TaxSettings(float(row[4]), float(row[5]), float(row[6])), int(row[7]))
 
 
 def securities(conn: Connection) -> dict[int, Security]:
@@ -118,21 +119,50 @@ def current_weights(lots: list[Lot], prices: dict[int, float], cash: float) -> p
     return pd.Series({k: v / total for k, v in values.items()}, dtype=float) if total > 0 else pd.Series(dtype=float)
 
 
-def mark_run(conn: Connection, run_id: int, status: str, error: str | None = None) -> None:
+def mark_run(conn: Connection, run_id: int, status: str, error: str | None = None,
+             owner: str | None = None) -> None:
+    """Set a run's status. With an owner, only while that worker holds the claim and the run is RUNNING."""
     # One bound value used twice must have one SQL type, so cast it: Postgres refuses to guess.
-    conn.execute(text("UPDATE optimization_run SET status = CAST(:s AS varchar), error = :e, "
-                      "completed_at = CASE WHEN CAST(:s AS varchar) IN ('COMPLETED', 'FAILED') "
-                      "THEN now() ELSE completed_at END WHERE id = :id"), {"s": status, "e": error, "id": run_id})
+    sql = ("UPDATE optimization_run SET status = CAST(:s AS varchar), error = :e, "
+           "completed_at = CASE WHEN CAST(:s AS varchar) IN ('COMPLETED', 'FAILED') "
+           "THEN now() ELSE completed_at END WHERE id = :id")
+    params = {"s": status, "e": error, "id": run_id}
+    if owner is not None:
+        sql += " AND status = 'RUNNING' AND claimed_by = :owner"
+        params["owner"] = owner
+    conn.execute(text(sql), params)
+
+
+def claim_run(conn: Connection, run_id: int, worker: str, stale_after_s: int) -> bool:
+    """Atomically take ownership of a run. True if this worker now owns it.
+
+    One conditional UPDATE, so it is safe without any explicit lock: if two workers race, Postgres
+    row-locks the row for the first UPDATE, the second waits, then re-checks the WHERE clause against
+    the committed row (now RUNNING with a fresh claim) and matches nothing. A RUNNING run whose claim
+    is older than stale_after_s belonged to a worker that died, and can be taken over.
+    """
+    row = conn.execute(
+        text("UPDATE optimization_run SET status = 'RUNNING', claimed_by = :w, claimed_at = now() "
+             "WHERE id = :id AND (status = 'PENDING' OR (status = 'RUNNING' "
+             "AND claimed_at < now() - make_interval(secs => :stale))) RETURNING id"),
+        {"w": worker, "id": run_id, "stale": stale_after_s},
+    ).first()
+    return row is not None
 
 
 def save_run_result(conn: Connection, run_id: int, result_json: str, te_before: float, te_after: float,
-                    tax_cost: float, tax_saved: float) -> None:
-    conn.execute(
-        text("UPDATE optimization_run SET status = 'COMPLETED', result = CAST(:r AS jsonb), "
-             "tracking_error_before = :tb, tracking_error_after = :ta, est_tax_cost = :tc, est_tax_saved = :ts, "
-             "completed_at = now(), error = NULL WHERE id = :id"),
-        {"r": result_json, "tb": te_before, "ta": te_after, "tc": tax_cost, "ts": tax_saved, "id": run_id},
-    )
+                    tax_cost: float, tax_saved: float, based_on_version: int | None = None,
+                    owner: str | None = None) -> bool:
+    """Store a solved proposal. With an owner, only if that worker still holds the claim. True if stored."""
+    sql = ("UPDATE optimization_run SET status = 'COMPLETED', result = CAST(:r AS jsonb), "
+           "tracking_error_before = :tb, tracking_error_after = :ta, est_tax_cost = :tc, est_tax_saved = :ts, "
+           "based_on_version = :v, completed_at = now(), error = NULL WHERE id = :id")
+    params = {"r": result_json, "tb": te_before, "ta": te_after, "tc": tax_cost, "ts": tax_saved,
+              "v": based_on_version, "id": run_id}
+    if owner is not None:
+        sql += " AND status = 'RUNNING' AND claimed_by = :owner"
+        params["owner"] = owner
+    return conn.execute(text(sql), params).rowcount == 1
 
 
 def price_history(conn: Connection, security_ids: list[int]) -> pd.DataFrame:

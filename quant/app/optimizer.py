@@ -51,6 +51,7 @@ class Problem:
     securities: dict[int, Security]
     restricted_ids: set[int] = field(default_factory=set)      # cannot buy
     recently_bought_ids: set[int] = field(default_factory=set)  # loss lots frozen (wash sale)
+    portfolio_version: int | None = None  # the holdings version these lots were read at
 
 
 @dataclass

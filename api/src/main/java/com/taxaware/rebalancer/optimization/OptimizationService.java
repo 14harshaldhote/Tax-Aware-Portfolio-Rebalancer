@@ -1,6 +1,7 @@
 package com.taxaware.rebalancer.optimization;
 
 import com.taxaware.rebalancer.common.BusinessRuleException;
+import com.taxaware.rebalancer.common.ConflictException;
 import com.taxaware.rebalancer.common.NotFoundException;
 import com.taxaware.rebalancer.common.ServiceUnavailableException;
 import com.taxaware.rebalancer.events.StreamPublisher;
@@ -8,6 +9,7 @@ import com.taxaware.rebalancer.events.Streams;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ApprovalResult;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ProposeRequest;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.RunView;
+import com.taxaware.rebalancer.portfolio.Portfolio;
 import com.taxaware.rebalancer.portfolio.PortfolioRepository;
 import com.taxaware.rebalancer.quant.QuantDtos.Buy;
 import com.taxaware.rebalancer.quant.QuantDtos.LotSale;
@@ -104,8 +106,17 @@ public class OptimizationService {
 
     /**
      * Execute a completed proposal: sells first (to raise cash), then buys, all in one transaction.
-     * Every trade re-checks the wash-sale rule and lot quantities, because the data may have changed
-     * since the proposal was made. Any failure rolls back the whole approval.
+     *
+     * <p>Locks, always in this order (one global order means two approvals can't deadlock):
+     * <ol>
+     *   <li>the run row (SELECT ... FOR UPDATE): a double-click or two tabs approving the same run
+     *       queue up here; the second one then sees APPROVED and is refused;</li>
+     *   <li>the portfolio row: every trade, manual or approved, takes this lock, so trades on one
+     *       portfolio happen one at a time.</li>
+     * </ol>
+     * Holding the portfolio lock, the proposal's version is compared with the portfolio's. If anything
+     * traded since the optimizer read the lots, the proposal was solved for holdings that no longer
+     * exist, so it is refused (409) rather than half-applied. Any failure rolls back everything.
      */
     @Transactional
     public ApprovalResult approve(long runId) {
@@ -113,6 +124,13 @@ public class OptimizationService {
                 .orElseThrow(() -> new NotFoundException("Optimisation run " + runId + " not found"));
         if (run.getStatus() != RunStatus.COMPLETED) {
             throw new BusinessRuleException("Run " + runId + " is " + run.getStatus() + "; only COMPLETED runs can be approved");
+        }
+        Portfolio portfolio = portfolios.findByIdForUpdate(run.getPortfolioId())
+                .orElseThrow(() -> new NotFoundException("Portfolio " + run.getPortfolioId() + " not found"));
+        if (run.getBasedOnVersion() != null && !run.getBasedOnVersion().equals(portfolio.getVersion())) {
+            throw new ConflictException("Portfolio " + portfolio.getId() + " has traded since proposal " + runId
+                    + " was made (version " + run.getBasedOnVersion() + ", now " + portfolio.getVersion()
+                    + "). Run the optimizer again.");
         }
         OptimizeResult proposal = json.read(run.getResult(), OptimizeResult.class);
         TradeReason reason = run.getKind() == RunKind.TRANSITION ? TradeReason.TRANSITION : TradeReason.REBALANCE;

@@ -15,6 +15,7 @@ LOOKBACK_DAYS = 252
 
 
 def build(conn: Connection, portfolio_id: int, as_of: date | None = None) -> Problem:
+    """Read everything the optimizer needs. Call inside db.snapshot() so all reads agree."""
     info = repository.portfolio(conn, portfolio_id)
     as_of = as_of or repository.latest_price_date(conn)
     bench = repository.benchmark_weights(conn, info.benchmark_id)
@@ -38,4 +39,5 @@ def build(conn: Connection, portfolio_id: int, as_of: date | None = None) -> Pro
         securities=repository.securities(conn),
         restricted_ids=repository.restricted(conn, portfolio_id, as_of),
         recently_bought_ids=set(repository.recent_buys(conn, portfolio_id, as_of - timedelta(days=WASH_SALE_DAYS))),
+        portfolio_version=info.version,
     )

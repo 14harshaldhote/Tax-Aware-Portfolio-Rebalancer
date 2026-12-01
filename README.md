@@ -52,6 +52,27 @@ Tax alpha is **4.35% a year before liquidation, 0.84% after**. The gap is the ho
 harvesting mostly *defers* tax, because replacements are bought at lower prices. Results are
 cached in Redis for 12 hours or until new prices load.
 
+### Concurrency: two writers, two stores
+
+Spring and the Python worker both write to Postgres, and Postgres and Redis can't share a
+transaction. What could go wrong, and what stops it:
+
+| Race | Guard |
+| --- | --- |
+| Two sells on one portfolio spend the same lots | Every trade locks the portfolio row (`SELECT ... FOR UPDATE`) |
+| Double-click approves a proposal twice | Approval locks the run row first; the second request sees `APPROVED` and is refused |
+| Two approvals deadlock | Locks are always taken in one order: run, then portfolio. Postgres gives up after 5 s (`lock_timeout`), answered as 409 |
+| A proposal is approved after the holdings changed | `portfolio.version` (JPA `@Version`) goes up on every trade. The worker stores the version it read. Approval compares the two under the portfolio lock and answers 409 if they differ |
+| Two workers get the same message (at-least-once delivery) | The worker claims the run with one conditional `UPDATE ... WHERE status = 'PENDING'`. Only one can match |
+| A slow worker overwrites a newer result | Results are written `WHERE claimed_by = me AND status = 'RUNNING'`; a worker that lost its claim writes nothing |
+| Spring overwrites the worker's result with stale fields | `@DynamicUpdate`: Hibernate writes only the columns Spring changed |
+| The optimizer reads lots after a trade but cash before it | The quant engine reads in one `REPEATABLE READ` read-only snapshot (MVCC: no locks, never blocks writers) |
+| Run committed in Postgres but its Redis message lost (crash between the two) | A sweeper re-queues runs stuck in `PENDING` (2 min) or with a dead claim (5 min), and fails runs open for 30 min. `FOR UPDATE SKIP LOCKED` lets several API instances sweep together |
+| Ten simultaneous cache misses run ten backtests | `@Cacheable(sync = true)`: one computes, the rest wait (per instance) |
+
+Next step if every event must arrive: a transactional outbox (write the event to a table in the
+same transaction as the trade, and relay it to Redis afterwards).
+
 ### Security
 
 `POST /api/v1/auth/login` returns a JWT (HS256, 8 hours); every other call needs it as a bearer
