@@ -11,6 +11,7 @@ import com.taxaware.rebalancer.quant.QuantDtos.CharityRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.Frontier;
 import com.taxaware.rebalancer.quant.QuantDtos.FrontierRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.HarvestScan;
+import com.taxaware.rebalancer.quant.QuantDtos.MarketDataHealth;
 import com.taxaware.rebalancer.quant.QuantDtos.OptimizeRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.OptimizeResult;
 import com.taxaware.rebalancer.quant.QuantDtos.PortfolioRequest;
@@ -31,16 +32,19 @@ import org.springframework.web.client.RestClient;
 
 /**
  * HTTP client for the internal quant engine. Spring never re-implements the maths; it asks.
- * Timeouts are explicit so a slow solve cannot hang an API thread forever.
+ * Timeouts are explicit so a slow solve cannot hang an API thread forever, and every call goes
+ * through {@link QuantResilience} (retry for blips, a circuit breaker for outages).
  */
 @Component
 public class QuantClient {
 
     private final RestClient http;
+    private final QuantResilience resilience;
 
     @Autowired
-    public QuantClient(RestClient.Builder builder, QuantJson json,
+    public QuantClient(RestClient.Builder builder, QuantJson json, QuantResilience resilience,
                        @Value("${quant.base-url}") String baseUrl, @Value("${quant.timeout:30s}") Duration timeout) {
+        this.resilience = resilience;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout((int) Duration.ofSeconds(3).toMillis());
         factory.setReadTimeout((int) timeout.toMillis());
@@ -57,7 +61,12 @@ public class QuantClient {
 
     /** For tests: use a pre-built client (e.g. bound to MockRestServiceServer). */
     QuantClient(RestClient http) {
+        this(http, QuantResilience.none());
+    }
+
+    QuantClient(RestClient http, QuantResilience resilience) {
         this.http = http;
+        this.resilience = resilience;
     }
 
     public HarvestScan harvestScan(long portfolioId) {
@@ -96,14 +105,24 @@ public class QuantClient {
         return post("/risk/tracking-error", new TrackingErrorRequest(portfolioId, null, weights), TrackingError.class);
     }
 
+    public MarketDataHealth marketDataHealth() {
+        return resilience.call(() -> http.get().uri("/market-data/health").retrieve()
+                .onStatus(s -> s.isError(), (req, res) -> {
+                    throw new QuantEngineException("Quant engine /market-data/health failed with " + res.getStatusCode(),
+                            res.getStatusCode().value());
+                })
+                .body(MarketDataHealth.class));
+    }
+
     private <T> T post(String path, Object body, Class<T> type) {
-        return http.post().uri(path).body(body).retrieve()
+        return resilience.call(() -> http.post().uri(path).body(body).retrieve()
                 .onStatus(s -> s.value() == HttpStatus.NOT_FOUND.value(), (req, res) -> {
                     throw new NotFoundException("Quant engine: " + path + " returned 404");
                 })
                 .onStatus(s -> s.isError(), (req, res) -> {
-                    throw new QuantEngineException("Quant engine " + path + " failed with " + res.getStatusCode());
+                    throw new QuantEngineException("Quant engine " + path + " failed with " + res.getStatusCode(),
+                            res.getStatusCode().value());
                 })
-                .body(type);
+                .body(type));
     }
 }

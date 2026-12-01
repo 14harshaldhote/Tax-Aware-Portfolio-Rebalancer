@@ -23,6 +23,7 @@ from app.config import get_settings
 OPTIMIZATION_REQUESTED = "optimization.requested"
 OPTIMIZATION_COMPLETED = "optimization.completed"
 PRICES_LOADED = "prices.eod.loaded"
+DEAD_LETTER_SUFFIX = ".dlq"  # <stream>.dlq: messages that kept failing, parked for a person (see DeadLetters.java)
 MAX_LEN = 10_000  # keep roughly the last 10k events per stream; older ones are trimmed
 
 log = logging.getLogger(__name__)

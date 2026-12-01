@@ -4,8 +4,7 @@ import com.taxaware.rebalancer.audit.AuditService;
 import com.taxaware.rebalancer.common.BusinessRuleException;
 import com.taxaware.rebalancer.common.ConflictException;
 import com.taxaware.rebalancer.common.NotFoundException;
-import com.taxaware.rebalancer.common.ServiceUnavailableException;
-import com.taxaware.rebalancer.events.StreamPublisher;
+import com.taxaware.rebalancer.events.Outbox;
 import com.taxaware.rebalancer.events.Streams;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ApprovalResult;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ProposeRequest;
@@ -43,6 +42,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * optimization.requested stream; the quant worker solves it and writes the result to the run.
  * The caller gets 202 Accepted at once and polls the run. A slow solve never holds an API thread,
  * a database connection or a row lock, and adding workers adds throughput.
+ *
+ * <p>The stream message goes through the transactional outbox: it is stored in the same transaction
+ * as the PENDING run, so a run can never exist without its message (see {@link Outbox}).
  */
 @Service
 public class OptimizationService {
@@ -55,13 +57,13 @@ public class OptimizationService {
     private final QuantJson json;
     private final TradeService trades;
     private final TransactionTemplate tx;
-    private final StreamPublisher streams;
+    private final Outbox outbox;
     private final ApplicationEventPublisher events;
     private final AuditService audit;
     private final WashSaleService washSales;
 
     public OptimizationService(OptimizationRunRepository runs, PortfolioRepository portfolios, QuantJson json,
-                               TradeService trades, TransactionTemplate tx, StreamPublisher streams,
+                               TradeService trades, TransactionTemplate tx, Outbox outbox,
                                ApplicationEventPublisher events, AuditService audit,
                                WashSaleService washSales) {
         this.runs = runs;
@@ -69,7 +71,7 @@ public class OptimizationService {
         this.json = json;
         this.trades = trades;
         this.tx = tx;
-        this.streams = streams;
+        this.outbox = outbox;
         this.events = events;
         this.audit = audit;
         this.washSales = washSales;
@@ -92,30 +94,26 @@ public class OptimizationService {
         }
         String params = json.write(paramMap);
 
-        // Commit the PENDING run first, so the worker can always find the row the message names.
         Long maker = CurrentUser.find().map(CurrentUser::id).orElse(null);
-        long runId = Objects.requireNonNull(tx.execute(s -> {
+        // The run and its message commit together (transactional outbox).
+        Outbox.Event event = Objects.requireNonNull(tx.execute(s -> {
             Long id = runs.save(new OptimizationRun(portfolioId, kind, BigDecimal.valueOf(lambda), params, maker)).getId();
             audit.record("PROPOSED", "optimization_run", id, portfolioId,
                     Map.of("kind", kind.name(), "lambdaTax", BigDecimal.valueOf(lambda)));
-            return id;
+            Map<String, Object> message = new LinkedHashMap<>();
+            message.put("run_id", id);
+            message.put("portfolio_id", portfolioId);
+            message.put("lambda_tax", lambda);
+            message.put("kappa", request.kappa());
+            message.put("gain_budget", request.gainBudget());
+            if (options != null) {
+                message.put("options", options);
+            }
+            return outbox.enqueue(Streams.OPTIMIZATION_REQUESTED, message);
         }));
-        Map<String, Object> message = new LinkedHashMap<>();
-        message.put("run_id", runId);
-        message.put("portfolio_id", portfolioId);
-        message.put("lambda_tax", lambda);
-        message.put("kappa", request.kappa());
-        message.put("gain_budget", request.gainBudget());
-        if (options != null) {
-            message.put("options", options);
-        }
-        try {
-            streams.publish(Streams.OPTIMIZATION_REQUESTED, message);
-        } catch (RuntimeException e) {
-            log.warn("Could not queue optimisation run {}: {}", runId, e.getMessage());
-            tx.executeWithoutResult(s -> runs.findById(runId).ifPresent(r -> r.markFailed("Queue unavailable")));
-            throw new ServiceUnavailableException("The optimisation queue is unavailable; try again shortly");
-        }
+        long runId = Long.parseLong(event.fields().get("run_id"));
+        // Fast path. If Redis is down the run still stands: the outbox relay sends it when Redis is back.
+        outbox.publishNow(event);
         log.info("Queued optimisation run {} for portfolio {} (lambda {})", runId, portfolioId, lambda);
         return get(runId);
     }
@@ -187,9 +185,12 @@ public class OptimizationService {
         audit.record("APPROVED", "optimization_run", runId, run.getPortfolioId(), Map.of(
                 "maker", String.valueOf(run.getCreatedBy()), "trades", tradeIds.size(),
                 "basedOnVersion", String.valueOf(run.getBasedOnVersion())));
-        // Announced after commit (see TradeEventsRelay): a rolled-back approval must never be announced.
+        // Stored in the outbox with the trades; published after commit (see TradeEventsRelay).
+        Outbox.Event announced = outbox.enqueue(Streams.TRADES_EXECUTED, Map.of("run_id", runId,
+                "portfolio_id", run.getPortfolioId(), "sells", sellsBySecurity.size(), "buys", proposal.buys().size(),
+                "trade_ids", tradeIds.toString()));
         events.publishEvent(new TradesExecuted(runId, run.getPortfolioId(), sellsBySecurity.size(),
-                proposal.buys().size(), tradeIds));
+                proposal.buys().size(), tradeIds, announced));
         log.info("Approved run {}: {} sells, {} buys", runId, sellsBySecurity.size(), proposal.buys().size());
         return new ApprovalResult(runId, run.getStatus(), sellsBySecurity.size(), proposal.buys().size(), tradeIds, cash);
     }

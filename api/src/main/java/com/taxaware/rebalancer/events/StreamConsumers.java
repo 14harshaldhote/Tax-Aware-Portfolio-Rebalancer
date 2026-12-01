@@ -38,14 +38,16 @@ public class StreamConsumers implements SmartLifecycle {
     private final RedisConnectionFactory connections;
     private final StringRedisTemplate redis;
     private final BacktestService backtests;
+    private final DeadLetters deadLetters;
     private final String consumerName;
     private StreamMessageListenerContainer<String, MapRecord<String, String, String>> container;
 
     public StreamConsumers(RedisConnectionFactory connections, StringRedisTemplate redis, BacktestService backtests,
-                           @Value("${rebalancer.streams.consumer-name:}") String consumerName) {
+                           DeadLetters deadLetters, @Value("${rebalancer.streams.consumer-name:}") String consumerName) {
         this.connections = connections;
         this.redis = redis;
         this.backtests = backtests;
+        this.deadLetters = deadLetters;
         this.consumerName = consumerName.isBlank() ? "api-" + hostname() : consumerName;
     }
 
@@ -89,9 +91,13 @@ public class StreamConsumers implements SmartLifecycle {
                     try {
                         handler.accept(message);
                     } catch (RuntimeException e) {
-                        log.error("Handling {} {} failed: {}", stream, message.getId(), e.getMessage());
+                        log.error("Handling {} {} failed: {}; moved to {}{}", stream, message.getId(), e.getMessage(),
+                                stream, Streams.DEAD_LETTER_SUFFIX);
+                        deadLetters.park(stream, message.getId().getValue(), message.getValue(), e.getMessage(),
+                                consumerName);
                     }
                     // Acknowledge either way: a message that fails every time must not block the stream.
+                    // A failed one is parked on the dead-letter stream, where an operator can replay it.
                     redis.opsForStream().acknowledge(stream, Streams.API_GROUP, message.getId());
                 });
     }

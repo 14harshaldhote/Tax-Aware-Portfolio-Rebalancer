@@ -1,0 +1,13 @@
+# Scrapes the API (Micrometer) and the quant engine (prometheus_client) every 15 s.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: api
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["api:8080"]
+  - job_name: quant
+    metrics_path: /metrics/
+    static_configs:
+      - targets: ["quant:8000"]

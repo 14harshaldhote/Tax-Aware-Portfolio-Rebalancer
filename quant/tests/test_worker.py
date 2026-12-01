@@ -160,3 +160,35 @@ def test_losing_the_claim_mid_solve_discards_the_result(r, runs, monkeypatch):
 
     assert completed(r) == []  # the new owner announces its own result
     assert r.xpending(events.OPTIMIZATION_REQUESTED, worker.GROUP)["pending"] == 0
+
+
+def test_a_message_that_keeps_failing_is_parked_on_the_dead_letter_stream(r, runs, monkeypatch):
+    runs[14] = "RUNNING-stale"
+    request(r, 14, traceparent="00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+    stream = events.OPTIMIZATION_REQUESTED
+    r.xreadgroup(worker.GROUP, "crashed", {stream: ">"}, count=1)
+    message_id = r.xpending_range(stream, worker.GROUP, min="-", max="+", count=1)[0]["message_id"]
+    for _ in range(worker.MAX_DELIVERIES):  # handed out again and again, never acknowledged
+        r.xclaim(stream, worker.GROUP, "crashed", min_idle_time=0, message_ids=[message_id])
+    failed: list[int] = []
+    monkeypatch.setattr(worker.repository, "fail_open_run", lambda conn, run_id, error: failed.append(run_id))
+    monkeypatch.setattr(worker, "run_optimization", lambda req, worker=None: pytest.fail("must not solve again"))
+    monkeypatch.setattr(worker, "CLAIM_IDLE_MS", 0)
+
+    worker.process_batch(r, "w2", block_ms=10)
+
+    parked = r.xrange(stream + events.DEAD_LETTER_SUFFIX)
+    assert len(parked) == 1
+    fields = parked[0][1]
+    assert fields["run_id"] == "14"
+    assert fields["dlq_original_id"] == message_id
+    assert "delivered" in fields["dlq_error"]
+    assert failed == [14]
+    assert r.xpending(stream, worker.GROUP)["pending"] == 0
+
+
+def test_trace_id_comes_from_the_traceparent():
+    assert worker.trace_id({"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}) == (
+        "4bf92f3577b34da6a3ce929d0e0e4736"
+    )
+    assert worker.trace_id({}) == "-"

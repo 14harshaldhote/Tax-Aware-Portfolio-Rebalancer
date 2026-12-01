@@ -25,6 +25,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -69,6 +72,16 @@ public class PortfolioService {
         return visible.stream()
                 .map(p -> summarise(p, lots.findOpenLots(p.getId()), prices))
                 .toList();
+    }
+
+    /** One page of the caller's portfolios, by id. Valued against one price snapshot. */
+    public Page<PortfolioSummary> page(int page, int size) {
+        Map<Long, PricePoint> prices = pricing.latestPrices();
+        CurrentUser user = CurrentUser.get();
+        PageRequest request = PageRequest.of(page, size, Sort.by("id"));
+        Page<Portfolio> visible = user.admin() ? portfolios.findAllBy(request)
+                : portfolios.findPageForMember(user.id(), request);
+        return visible.map(p -> summarise(p, lots.findOpenLots(p.getId()), prices));
     }
 
     public PortfolioSummary get(long id) {

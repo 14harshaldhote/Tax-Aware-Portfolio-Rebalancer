@@ -19,13 +19,13 @@ import org.springframework.web.servlet.HandlerInterceptor;
  *   <li><b>Permission</b>: does one of the caller's roles (from the JWT) allow this kind of call?
  *       Reads need VIEW, approve/reject need APPROVE, any other change needs TRADE. If not, 403.</li>
  * </ol>
- * Every portfolio endpoint lives under /api/v1/portfolios/{id} and every run under
+ * Every portfolio endpoint lives under /api/v{n}/portfolios/{id} and every run under
  * /api/v1/optimizations/{runId}, so new endpoints are covered without having to remember.
  */
 @Component
 public class PortfolioAccessInterceptor implements HandlerInterceptor {
 
-    private static final Pattern PORTFOLIO = Pattern.compile("^/api/v1/portfolios/(\\d+)(/.*)?$");
+    private static final Pattern PORTFOLIO = Pattern.compile("^/api/v\\d+/portfolios/(\\d+)(/.*)?$");
     private static final Pattern RUN = Pattern.compile("^/api/v1/optimizations/(\\d+)(/.*)?$");
     /** POSTs that compute something but change nothing. */
     private static final List<String> READ_ONLY_POSTS = List.of("/transition-plan");

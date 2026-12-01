@@ -57,7 +57,7 @@ public final class TradeDtos {
 
     public record TradeView(Long id, LocalDate tradeDate, TradeSide side, Long securityId, String ticker,
                             BigDecimal quantity, BigDecimal price, TradeReason reason) {
-        static TradeView from(Trade t) {
+        public static TradeView from(Trade t) {
             return new TradeView(t.getId(), t.getTradeDate(), t.getSide(), t.getInstrument().getId(),
                     t.getInstrument().getTicker(), t.getQuantity(), t.getPrice(), t.getReason());
         }

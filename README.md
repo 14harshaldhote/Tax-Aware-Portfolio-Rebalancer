@@ -93,11 +93,26 @@ transaction. What could go wrong, and what stops it:
 | A slow worker overwrites a newer result | Results are written `WHERE claimed_by = me AND status = 'RUNNING'`; a worker that lost its claim writes nothing |
 | Spring overwrites the worker's result with stale fields | `@DynamicUpdate`: Hibernate writes only the columns Spring changed |
 | The optimizer reads lots after a trade but cash before it | The quant engine reads in one `REPEATABLE READ` read-only snapshot (MVCC: no locks, never blocks writers) |
-| Run committed in Postgres but its Redis message lost (crash between the two) | A sweeper re-queues runs stuck in `PENDING` (2 min) or with a dead claim (5 min), and fails runs open for 30 min. `FOR UPDATE SKIP LOCKED` lets several API instances sweep together |
+| Run committed in Postgres but its Redis message lost (crash between the two) | Transactional outbox: the message is written in the same transaction as the run and relayed to Redis afterwards. A sweeper still re-queues runs stuck in `PENDING` (2 min) or with a dead claim (5 min), and fails runs open for 30 min. `FOR UPDATE SKIP LOCKED` lets several API instances sweep and relay together |
 | Ten simultaneous cache misses run ten backtests | `@Cacheable(sync = true)`: one computes, the rest wait (per instance) |
 
-Next step if every event must arrive: a transactional outbox (write the event to a table in the
-same transaction as the trade, and relay it to Redis afterwards).
+### Scale and resilience
+
+What changes when there are 50,000 accounts instead of three, several API instances, and
+dependencies that sometimes fail. More detail in [docs/scale.md](docs/scale.md).
+
+| Concern | What it does | Where |
+| --- | --- | --- |
+| Events lost between Postgres and Redis | Transactional outbox: the event row commits with the change; a fast path publishes it right after commit, and a relay (every 2 s, `SKIP LOCKED`) sends anything missed. At least once, never zero | `Outbox`, `OutboxRelay`, `outbox_event` |
+| A message that fails every time | Parked on `<stream>.dlq` with the error instead of blocking the stream or vanishing. The worker parks after 5 deliveries. Admins list and replay them | `DeadLetters`, `worker.py`, `/api/v1/ops/dead-letters` |
+| The quant engine is down or slow | Resilience4j: one retry with backoff for connection refused and 502/503/504 (never for a read timeout); a circuit breaker opens at 50% failures over 20 calls and answers 503 at once for 30 s | `QuantResilience` |
+| Reviewing every account each night | 17:30 New York on weekdays: checks the price data first, walks portfolios by keyset pages, 4 at a time, skips ones with an open proposal, counts failures without stopping. Result in `batch_run` | `RebalanceReviewJob` |
+| Several API instances, one nightly job | ShedLock row lock in Postgres (database clock); the losers skip. The manual "run now" endpoint shares the lock | `SchedulingConfig` |
+| Long lists | API v2: offset pages with a total for portfolios; keyset cursors for trades (stable and fast at any depth). v1 is unchanged | `PortfolioV2Controller` |
+| The price table grows forever | `price_daily` partitioned by year (2000 to 2040 plus a default); same name, columns and key, so no query changed | `V8__partition_prices.sql` |
+| Read load | Optional read replica: `@Transactional(readOnly = true)` work goes to it, writes and locks to the primary | `ReadReplicaConfig` |
+| Trading on stale prices | NYSE calendar (holidays, weekend rules) on New York time: STALE, INCOMPLETE and suspect moves. The batch skips on bad data; solves warn or block (`PRICE_STALENESS_POLICY`) | `market_calendar.py`, `market_data.py` |
+| Seeing all of it | Prometheus metrics (latency histograms, outbox backlog, breaker state, solve time), a Grafana dashboard, and OpenTelemetry traces whose id travels through the stream to the worker's logs | `ops/`, `docker-compose.yml` |
 
 ### Tax rules
 
@@ -143,7 +158,9 @@ Set `JWT_SECRET` and `DATA_KEY` (32 bytes, base64) outside local use; in Azure b
 | `api/` | Spring Boot 3 service. Flyway migrations in `src/main/resources/db/migration`. |
 | `quant/` | FastAPI quant engine, synthetic price generator, seed and price-fetch scripts. |
 | `web/` | React + TypeScript + Tailwind dashboard (Vite, Recharts, Vitest). |
-| `docker-compose.yml` | Postgres, Redis, API, quant engine, quant worker, dashboard and a one-shot seed job. |
+| `docker-compose.yml` | Postgres, Redis, API, quant engine, quant worker, dashboard, a one-shot seed job, and Prometheus, Grafana and Jaeger. |
+| `ops/` | Prometheus scrape config and the provisioned Grafana dashboard. |
+| `loadtest/` | k6 script: dashboard reads plus queued proposals, with latency thresholds. |
 | `azure-pipelines.yml` | Azure DevOps CI: JUnit, pytest and Vitest in parallel, then image builds. Mirrored in `.github/workflows/ci.yml`. |
 
 ## Run it
@@ -159,6 +176,9 @@ docker compose up --build
 | http://localhost:8080/api/v1/securities | The 50-stock universe |
 | http://localhost:8000/docs | Quant engine docs (FastAPI) |
 | http://localhost:8000/prices/summary | Loaded price history |
+| http://localhost:3001 | Grafana: the "Rebalancer overview" dashboard |
+| http://localhost:9090 | Prometheus |
+| http://localhost:16686 | Jaeger: traces from the API (search service `rebalancer-api`) |
 
 Demo logins, all with password `demo1234` (one click each on the sign-in page; in Swagger, log in and press Authorize):
 `demo@` (client), `advisor@`, `approver@`, `viewer@` and `admin@rebalancer.local`. To see maker-checker,
@@ -205,6 +225,7 @@ cd web && npm install && npm run dev               # http://localhost:5173, prox
 cd api && mvn test        # JUnit 5 + Testcontainers (needs Docker)
 cd quant && pytest
 cd web && npm test        # Vitest + React Testing Library
+k6 run loadtest/propose-and-read.js   # load test against a running stack (see the script header)
 ```
 
 ### Code quality
@@ -214,7 +235,7 @@ CI fails a pull request on any of these, and each runs locally with one command:
 | | Lint and style | Bugs and types | Coverage floor (today) |
 | --- | --- | --- | --- |
 | API | Checkstyle: imports, braces, naming, equals/hashCode (`checkstyle.xml`) | SpotBugs at max effort: null dereferences, leaks, bad format strings (`spotbugs-exclude.xml` explains each exclusion) | JaCoCo: 85% lines, 70% branches (88%, 72%) |
-| Quant | ruff lint (pyflakes, bugbear, pyupgrade, import order) and `ruff format` | mypy on `app/` | pytest-cov: 80% (83%) |
+| Quant | ruff lint (pyflakes, bugbear, pyupgrade, import order) and `ruff format` | mypy on `app/` | pytest-cov: 80% (84%) |
 | Web | ESLint with typescript-eslint and the React hooks rules | `tsc` strict | Vitest v8: 50% lines, 70% branches (55%, 75%) |
 
 ```bash
@@ -257,3 +278,4 @@ dict annotated with the wrong key type in the backtest (mypy).
 | | `feature/tax-logic` | Wash-sale basis adjustment across households, holding-period tacking, ST/LT netting with the $3,000 offset and carryforward, corporate actions |
 | | `feature/quant-upgrades` | Trading costs, whole shares, sector limits, exclusions, cash reserve, Ledoit-Wolf and factor risk models, survivorship-free backtest with reconstitution and delistings, threshold trigger, Brinson attribution, charitable giving |
 | | `feature/code-quality` | Checkstyle, SpotBugs and JaCoCo floors; ruff, mypy and pytest-cov; ESLint and Vitest coverage; pre-commit and .editorconfig |
+| | `feature/scale` | Transactional outbox, dead-letter streams, circuit breaker and retry, nightly review batch with ShedLock, API v2 paging, partitioned prices, read-replica routing, market-data checks, Prometheus, Grafana and tracing |

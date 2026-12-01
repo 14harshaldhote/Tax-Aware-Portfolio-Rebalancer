@@ -3,6 +3,7 @@ package com.taxaware.rebalancer.optimization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
 
 import com.taxaware.rebalancer.IntegrationTestBase;
@@ -10,7 +11,7 @@ import com.taxaware.rebalancer.common.BusinessRuleException;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ApprovalResult;
 import com.taxaware.rebalancer.optimization.OptimizationDtos.ProposeRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.TradeOptions;
-import com.taxaware.rebalancer.common.ServiceUnavailableException;
+import com.taxaware.rebalancer.events.OutboxRelay;
 import com.taxaware.rebalancer.events.StreamPublisher;
 import com.taxaware.rebalancer.events.Streams;
 import jakarta.persistence.EntityManager;
@@ -45,6 +46,9 @@ class OptimizationServiceTest extends IntegrationTestBase {
 
     @Autowired
     StringRedisTemplate redis;
+
+    @Autowired
+    OutboxRelay relay;
 
     long portfolioId;
     long aapl;
@@ -152,15 +156,35 @@ class OptimizationServiceTest extends IntegrationTestBase {
     }
 
     @Test
-    void aQueueOutageMarksTheRunFailedAndReturns503() {
+    void aQueueOutageKeepsTheRunAndItsMessageInTheOutboxUntilRedisIsBack() {
         doThrow(new RedisConnectionFailureException("down")).when(publisher).publish(any(), any());
 
-        assertThatThrownBy(() -> service.propose(portfolioId, new ProposeRequest(0.05, null, null, null)))
-                .isInstanceOf(ServiceUnavailableException.class);
-        em.flush(); // the test's own transaction wraps the service's, so flush before reading with SQL
-        assertThat(jdbc.queryForObject(
-                "SELECT status FROM optimization_run WHERE portfolio_id = ? ORDER BY id DESC LIMIT 1",
-                String.class, portfolioId)).isEqualTo("FAILED");
+        var view = service.propose(portfolioId, new ProposeRequest(0.05, null, null, null));
+
+        // The caller still gets its PENDING run: the message waits in the outbox, committed with the run.
+        assertThat(view.status()).isEqualTo(RunStatus.PENDING);
+        em.flush();
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM outbox_event WHERE published_at IS NULL AND stream = ? AND payload->>'run_id' = ?
+                """, Integer.class, Streams.OPTIMIZATION_REQUESTED, String.valueOf(view.id()))).isEqualTo(1);
+
+        doCallRealMethod().when(publisher).publish(any(), any());
+        assertThat(relay.relay()).isGreaterThanOrEqualTo(1);
+
+        var last = redis.opsForStream().reverseRange(Streams.OPTIMIZATION_REQUESTED, Range.unbounded(),
+                Limit.limit().count(1));
+        assertThat(last.getFirst().getValue()).containsEntry("run_id", String.valueOf(view.id()));
+        assertThat(jdbc.queryForObject("SELECT published_at IS NOT NULL FROM outbox_event WHERE payload->>'run_id' = ?",
+                Boolean.class, String.valueOf(view.id()))).isTrue();
+    }
+
+    @Test
+    void approvalWritesTradesExecutedToTheOutboxInTheSameTransaction() {
+        long run = completedRun("{\"sells\": [], \"buys\": []}");
+        service.approve(run);
+        em.flush();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE stream = ? AND payload->>'run_id' = ?",
+                Integer.class, Streams.TRADES_EXECUTED, String.valueOf(run))).isEqualTo(1);
     }
 
     private long completedRun(String trades) {
