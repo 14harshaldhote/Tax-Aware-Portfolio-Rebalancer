@@ -2,8 +2,11 @@
 
     python -m app.worker
 
-Delivery is at-least-once, so handling must be idempotent: a run that is no longer PENDING or
-RUNNING (already solved by a worker that crashed before acknowledging) is skipped.
+Delivery is at-least-once, so handling must be idempotent. Ownership lives in Postgres, not Redis:
+a worker first claims the run with one conditional UPDATE (PENDING -> RUNNING, claimed_by = me).
+Only the winner solves it, and its result is only written while it still holds the claim. So a
+duplicate message, two workers racing, or a slow worker whose message was re-delivered can never
+produce two results or overwrite a newer one.
 
     1. On start, claim messages another consumer left unacknowledged for over a minute (XAUTOCLAIM).
     2. Block on XREADGROUP for new messages.
@@ -26,10 +29,11 @@ import time
 import redis
 
 from app import db, events, repository
-from app.main import OptimizeRequest, run_optimization
+from app.main import OptimizeRequest, RunNotOwned, run_optimization
 
 GROUP = "quant"
-CLAIM_IDLE_MS = 60_000
+CLAIM_IDLE_MS = 60_000   # Redis: re-deliver a message nobody acknowledged for a minute
+CLAIM_STALE_S = 300      # Postgres: a RUNNING claim this old belongs to a dead worker
 log = logging.getLogger("worker")
 
 
@@ -37,21 +41,24 @@ def _float(v: str | None) -> float | None:
     return float(v) if v not in (None, "") else None
 
 
-def handle(r: redis.Redis, fields: dict[str, str]) -> str:
-    """Process one optimization.requested message. Returns the final status written."""
+def handle(r: redis.Redis, fields: dict[str, str], worker: str = "worker") -> str:
+    """Process one optimization.requested message. Returns the final status, or SKIPPED."""
     run_id = int(fields["run_id"])
     with db.get_engine().begin() as conn:
-        status = repository.run_status(conn, run_id)
-        if status not in ("PENDING", "RUNNING"):
-            log.info("run_id=%s already %s; skipping duplicate delivery", run_id, status)
-            return status or "MISSING"
-        repository.mark_run(conn, run_id, "RUNNING")
+        claimed = repository.claim_run(conn, run_id, worker, CLAIM_STALE_S)
+    if not claimed:
+        # Already solved, decided, failed, or being solved right now by a live worker.
+        log.info("run_id=%s not claimable by %s; skipping duplicate delivery", run_id, worker)
+        return "SKIPPED"
     req = OptimizeRequest(portfolio_id=int(fields["portfolio_id"]), lambda_tax=float(fields["lambda_tax"]),
                           kappa=_float(fields.get("kappa")), gain_budget=_float(fields.get("gain_budget")),
                           run_id=run_id)
     try:
-        result = run_optimization(req)
+        result = run_optimization(req, worker=worker)
         status, detail = "COMPLETED", f"te {result.tracking_error_before:.4f} -> {result.tracking_error_after:.4f}"
+    except RunNotOwned as e:
+        log.warning("%s", e)
+        return "SKIPPED"
     except Exception as e:  # noqa: BLE001 - any failure is recorded on the run by run_optimization
         status, detail = "FAILED", str(e)[:500]
         log.warning("run_id=%s failed: %s", run_id, e)
@@ -72,7 +79,7 @@ def process_batch(r: redis.Redis, consumer: str, block_ms: int = 5000) -> int:
     for message_id, fields in messages:
         if fields:  # a trimmed message comes back with no fields; just acknowledge it
             try:
-                handle(r, fields)
+                handle(r, fields, consumer)
             except Exception:  # noqa: BLE001 - infrastructure trouble (e.g. database down), not a bad run
                 # Leave it unacknowledged: XAUTOCLAIM hands it out again after CLAIM_IDLE_MS.
                 log.exception("Could not process %s; will retry", message_id)

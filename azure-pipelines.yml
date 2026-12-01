@@ -45,6 +45,8 @@ stages:
 
       - job: quant
         displayName: Quant engine (pytest)
+        variables:
+          TEST_DATABASE_URL: postgresql+psycopg://rebalancer:rebalancer@localhost:5432/rebalancer
         steps:
           - task: UsePythonVersion@0
             inputs:
@@ -53,6 +55,14 @@ stages:
             inputs:
               key: 'pip | "$(Agent.OS)" | quant/requirements.txt | quant/requirements-dev.txt'
               path: $(PIP_CACHE_DIR)
+          - script: |
+              docker run -d --name pg -p 5432:5432 -e POSTGRES_DB=rebalancer -e POSTGRES_USER=rebalancer \
+                -e POSTGRES_PASSWORD=rebalancer postgres:16-alpine
+              until docker exec pg pg_isready -U rebalancer; do sleep 1; done
+              for f in api/src/main/resources/db/migration/V*.sql; do
+                docker exec -i pg psql -U rebalancer -d rebalancer -v ON_ERROR_STOP=1 -q < "$f"
+              done
+            displayName: Postgres with the schema (for the claim/race tests)
           - script: |
               pip install -r quant/requirements-dev.txt
               cd quant && pytest -q --junitxml=test-results.xml

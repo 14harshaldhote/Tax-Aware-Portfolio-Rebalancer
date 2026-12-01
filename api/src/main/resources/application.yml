@@ -5,6 +5,9 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/rebalancer}
     username: ${SPRING_DATASOURCE_USERNAME:rebalancer}
     password: ${SPRING_DATASOURCE_PASSWORD:rebalancer}
+    hikari:
+      # Never wait forever for a row lock: after 5 s Postgres gives up and the API answers 409 "busy".
+      connection-init-sql: SET lock_timeout = '5s'
   jpa:
     open-in-view: false
     hibernate:
