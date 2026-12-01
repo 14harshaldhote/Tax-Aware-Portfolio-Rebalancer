@@ -1,6 +1,6 @@
 # Build stage: compile and package the jar with Maven. The package step also runs Spring AOT,
 # which works out the bean graph at build time instead of on every start.
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 WORKDIR /src
 COPY pom.xml .
 RUN mvn -q -B dependency:go-offline
