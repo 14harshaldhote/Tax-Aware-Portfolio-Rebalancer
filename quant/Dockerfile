@@ -1,4 +1,5 @@
-FROM python:3.15-slim
+# 3.11 to match CI and the wheels cvxpy, osqp and qdldl publish; 3.15 has none yet, so pip tries to compile them and fails.
+FROM python:3.11-slim
 WORKDIR /srv
 ENV PYTHONUNBUFFERED=1
 COPY requirements.txt .
