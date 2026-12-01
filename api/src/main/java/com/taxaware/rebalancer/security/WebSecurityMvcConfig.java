@@ -15,6 +15,7 @@ public class WebSecurityMvcConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(portfolioAccess).addPathPatterns("/api/v1/portfolios/**", "/api/v1/optimizations/**");
+        registry.addInterceptor(portfolioAccess).addPathPatterns("/api/v1/portfolios/**", "/api/v2/portfolios/**",
+                "/api/v1/optimizations/**");
     }
 }

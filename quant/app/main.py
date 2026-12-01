@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import logging
+import time
 from dataclasses import asdict
 from datetime import date, timedelta
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from prometheus_client import Counter, Histogram, make_asgi_app
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from app import analytics, backtest, db, harvest, optimizer, problem, repository, risk
+from app import analytics, backtest, db, harvest, market_data, optimizer, problem, repository, risk
+from app.config import get_settings
 
 LOOKBACK_DAYS = 252  # one year of trading days for covariance and correlation
 
@@ -19,6 +23,29 @@ app = FastAPI(
     version="0.4.0",
     description="Risk, tax-loss harvesting and optimisation. Internal service: called by the Spring API only.",
 )
+
+
+log = logging.getLogger(__name__)
+
+# Prometheus metrics, scraped from /metrics. Labelled by route template (/optimize), never by raw
+# path, so a portfolio id in a URL can't create a new time series per portfolio.
+REQUESTS = Histogram("quant_http_request_seconds", "Quant engine request latency", ["method", "route", "status"])
+SOLVES = Histogram(
+    "quant_solve_seconds", "Optimiser solve time", ["outcome"], buckets=(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30)
+)
+STALE_PRICES = Counter("quant_stale_price_solves_total", "Solves attempted while price data was not OK", ["policy"])
+app.mount("/metrics", make_asgi_app())
+
+
+@app.middleware("http")
+async def record_latency(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    route = request.scope.get("route")
+    path = getattr(route, "path", "unmatched")
+    if path != "/metrics":
+        REQUESTS.labels(request.method, path, str(response.status_code)).observe(time.perf_counter() - start)
+    return response
 
 
 class Health(BaseModel):
@@ -108,6 +135,26 @@ def _not_found(e: repository.NotFound) -> HTTPException:
 def health() -> Health:
     up = db.database_is_up()
     return Health(status="ok" if up else "degraded", database="up" if up else "down")
+
+
+class MarketDataHealthOut(BaseModel):
+    status: str
+    expected_date: date
+    latest_date: date | None
+    trading_day: bool
+    exchange_time: str
+    stale: list[str]
+    missing_on_latest: list[str]
+    suspect_moves: list[str]
+    notes: list[str]
+
+
+@app.get("/market-data/health", response_model=MarketDataHealthOut)
+def market_data_health() -> MarketDataHealthOut:
+    """Is the latest close the one we should have by now (NYSE calendar, New York time), and is it complete?"""
+    with db.snapshot() as conn:
+        h = market_data.check(conn)
+    return MarketDataHealthOut(**asdict(h))
 
 
 @app.get("/prices/summary", response_model=PriceSummary)
@@ -332,12 +379,16 @@ def run_optimization(req: OptimizeRequest, worker: str | None = None) -> Optimiz
     repository.claim_run): a worker that lost its claim must not overwrite the new owner's result.
     """
     engine = db.get_engine()
+    started = time.perf_counter()
     try:
         with db.snapshot() as conn:
+            _check_prices(conn)
             prob = _build(conn, req, req.risk_model)
             excluded = repository.exclusions(conn, req.portfolio_id) | set(req.excluded_ids)
         result = optimizer.optimize(prob, _params(req, excluded))
+        SOLVES.labels("ok").observe(time.perf_counter() - started)
     except Exception as e:
+        SOLVES.labels("failed").observe(time.perf_counter() - started)
         if req.run_id is not None:
             message = e.detail if isinstance(e, HTTPException) else str(e)
             with engine.begin() as conn:
@@ -362,6 +413,22 @@ def run_optimization(req: OptimizeRequest, worker: str | None = None) -> Optimiz
         if not saved:
             raise RunNotOwned(req.run_id)
     return response
+
+
+class StalePrices(Exception):
+    """The price data isn't current and the policy says not to solve on it."""
+
+
+def _check_prices(conn) -> None:
+    policy = get_settings().price_staleness_policy
+    health = market_data.check(conn)
+    if health.ok:
+        return
+    STALE_PRICES.labels(policy).inc()
+    message = f"Price data is {health.status}: latest close {health.latest_date}, expected {health.expected_date}"
+    if policy == "block":
+        raise StalePrices(message + ". Load today's prices, then propose again.")
+    log.warning("%s; solving anyway (PRICE_STALENESS_POLICY=warn)", message)
 
 
 def _params(req: OptimizeRequest, excluded: set[int]) -> optimizer.Params:

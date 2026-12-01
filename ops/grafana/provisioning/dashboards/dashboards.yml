@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: rebalancer
+    folder: Rebalancer
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

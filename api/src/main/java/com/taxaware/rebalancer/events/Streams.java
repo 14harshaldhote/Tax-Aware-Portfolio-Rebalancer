@@ -17,6 +17,13 @@ public final class Streams {
     /** API to anyone interested (audit, notifications): an approved proposal was traded. */
     public static final String TRADES_EXECUTED = "trades.executed";
 
+    /** Suffix of a stream's dead-letter stream: messages that failed and need a human. */
+    public static final String DEAD_LETTER_SUFFIX = ".dlq";
+
+    /** Streams that can have dead letters: the worker's input and the API's two inputs. */
+    public static final java.util.List<String> WITH_DEAD_LETTERS =
+            java.util.List.of(OPTIMIZATION_REQUESTED, OPTIMIZATION_COMPLETED, PRICES_LOADED);
+
     /** Consumer group the API reads with. */
     public static final String API_GROUP = "api";
 

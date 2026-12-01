@@ -5,6 +5,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import com.taxaware.rebalancer.security.Role;
 import java.util.Arrays;
 import java.util.List;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -18,7 +19,11 @@ import org.testcontainers.containers.PostgreSQLContainer;
  * One real Postgres and one real Redis for all integration tests. The container is started once per JVM and the
  * Spring context is cached, so adding more test classes stays fast.
  */
-@SpringBootTest(properties = "rebalancer.sweeper.interval=1h")  // tests call the sweeper directly
+// Tests call the sweeper and the outbox relay directly, and start the batch themselves.
+@SpringBootTest(properties = {"rebalancer.sweeper.interval=1h", "rebalancer.outbox.interval=1h",
+    "rebalancer.outbox.grace=0s", "rebalancer.batch.enabled=false", "rebalancer.batch.lock-at-least=0s"})
+// Metrics and tracing on, as in production (Spring Boot switches them off in tests by default).
+@AutoConfigureObservability
 @AutoConfigureMockMvc
 public abstract class IntegrationTestBase {
 
@@ -32,6 +37,9 @@ public abstract class IntegrationTestBase {
         POSTGRES.start();
         REDIS.start();
     }
+
+    /** For tests that need a second pool on the same database (read replica routing). */
+    protected static final java.util.function.Supplier<Object> POSTGRES_URL = POSTGRES::getJdbcUrl;
 
     /** The seeded demo client (id 1, owner of every test portfolio), as a validated JWT. */
     protected static RequestPostProcessor demoUser() {

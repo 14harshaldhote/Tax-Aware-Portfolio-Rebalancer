@@ -145,6 +145,18 @@ def mark_run(conn: Connection, run_id: int, status: str, error: str | None = Non
     conn.execute(text(sql), params)
 
 
+def fail_open_run(conn: Connection, run_id: int, error: str) -> bool:
+    """Fail a run only if nobody finished or decided it: never overwrite a COMPLETED or APPROVED run."""
+    result = conn.execute(
+        text(
+            "UPDATE optimization_run SET status = 'FAILED', error = :e, completed_at = now() "
+            "WHERE id = :id AND status IN ('PENDING', 'RUNNING')"
+        ),
+        {"e": error, "id": run_id},
+    )
+    return result.rowcount == 1
+
+
 def claim_run(conn: Connection, run_id: int, worker: str, stale_after_s: int) -> bool:
     """Atomically take ownership of a run. True if this worker now owns it.
 

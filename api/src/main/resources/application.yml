@@ -27,7 +27,20 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
+  metrics:
+    distribution:
+      # p50/p95/p99 histograms for request latency, so Grafana can show percentiles across instances
+      percentiles-histogram:
+        http.server.requests: true
+    tags:
+      application: rebalancer-api
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLE_RATE:1.0}   # keep every trace in a demo; sample in production
+  # Spans are exported over OTLP only when MANAGEMENT_OTLP_TRACING_ENDPOINT is set (compose points it at
+  # Jaeger). Leave the property out entirely otherwise: an empty value fails startup. Trace ids are in
+  # the logs either way.
 
 springdoc:
   swagger-ui:
@@ -42,6 +55,25 @@ rebalancer:
   # AES-256 key (32 bytes, base64) for encrypted client fields. Override with DATA_KEY anywhere but a laptop.
   data-key: ${DATA_KEY:bG9jYWwtZGV2LWRhdGEta2V5LWNoYW5nZS1tZS0wMDE=}
 
+  outbox:
+    interval: 2s        # how often the relay looks for events the fast path missed
+    grace: 5s           # leave fresh events to the fast path
+  batch:
+    enabled: ${BATCH_ENABLED:true}
+    cron: "0 30 17 * * MON-FRI"   # 17:30 New York: after the close and the end-of-day price load
+    zone: America/New_York
+    parallelism: 4
+    page-size: 200
+  # Read replica: set REBALANCER_DATASOURCE_REPLICA_URL (and _USERNAME, _PASSWORD) to route read-only
+  # transactions to it. Unset, everything uses the one database. See ReadReplicaConfig.
+
 quant:
   base-url: ${QUANT_BASE_URL:http://localhost:8000}
   timeout: 30s
+  resilience:
+    max-attempts: 3     # one call plus two retries, only for connection refused and 502/503/504
+    backoff: 200ms      # doubled each retry
+    window: 20          # circuit breaker looks at the last 20 calls...
+    minimum-calls: 10   # ...once there have been at least 10...
+    failure-rate: 50    # ...and opens when half of them failed
+    open-for: 30s

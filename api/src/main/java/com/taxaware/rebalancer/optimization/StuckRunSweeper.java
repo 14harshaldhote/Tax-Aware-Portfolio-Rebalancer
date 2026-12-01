@@ -17,18 +17,18 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Repairs the gap between the two stores.
+ * Repairs what the outbox can't.
  *
- * <p>Postgres and Redis can't share a transaction. Proposing a run is "commit the PENDING row,
- * then XADD"; if the API dies between the two, or Redis loses the message, the run would sit in
- * PENDING forever. Likewise a worker can die holding a RUNNING claim. Every minute this:
+ * <p>The transactional outbox guarantees each run's message is published at least once. It can
+ * still be lost after that: Redis restarted without persisting it, or the stream was trimmed. And a
+ * worker can die holding a RUNNING claim. Every minute this:
  * <ul>
  *   <li>re-queues PENDING runs older than {@code requeue-after} and RUNNING runs whose claim is
  *       older than {@code claim-stale-after} (safe: the worker's claim makes duplicates no-ops);</li>
  *   <li>fails runs still open after {@code give-up-after}, so the user sees an answer.</li>
  * </ul>
  * {@code FOR UPDATE SKIP LOCKED} lets several API instances sweep at once without picking the same
- * rows or waiting on each other. (The fuller fix is a transactional outbox table; see README.)
+ * rows or waiting on each other.
  */
 @Component
 public class StuckRunSweeper {

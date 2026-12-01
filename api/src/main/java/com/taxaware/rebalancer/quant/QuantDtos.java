@@ -173,4 +173,17 @@ public final class QuantDtos {
     public record CharityPlan(long portfolioId, LocalDate asOf, BigDecimal target, BigDecimal donatedValue,
                               BigDecimal taxAvoided, List<DonationLot> lots, String note) {
     }
+
+    /**
+     * Is the price data fit to trade on? status is OK, STALE (the latest close is older than the last
+     * trading day that should have closed), INCOMPLETE (some securities have no price on the latest
+     * date) or EMPTY. Dates are New York exchange dates.
+     */
+    public record MarketDataHealth(String status, LocalDate expectedDate, LocalDate latestDate, boolean tradingDay,
+                                   String exchangeTime, List<String> stale, List<String> missingOnLatest,
+                                   List<String> suspectMoves, List<String> notes) {
+        public boolean ok() {
+            return "OK".equals(status);
+        }
+    }
 }
