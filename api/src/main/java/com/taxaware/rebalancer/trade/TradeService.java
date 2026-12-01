@@ -128,7 +128,8 @@ public class TradeService {
         SaleOutcome outcome = outcome(portfolio, methodLabel, allocations, price);
         BigDecimal quantity = allocations.stream().map(LotAllocation::quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
         boolean realisesLoss = outcome.realizedShortTerm().add(outcome.realizedLongTerm()).signum() < 0;
-        if (reason == TradeReason.HARVEST && realisesLoss) {
+        boolean block = portfolio.getWashSalePolicy() == Portfolio.WashSalePolicy.BLOCK;
+        if (block && reason == TradeReason.HARVEST && realisesLoss) {
             washSales.recentPurchase(portfolioId, instrument, price.date()).ifPresent(bought -> {
                 throw new BusinessRuleException("Wash sale: " + instrument.getTicker() + " (or a substantially "
                         + "identical security) was bought on " + bought + ", within 30 days; the loss would be disallowed");
@@ -137,12 +138,20 @@ public class TradeService {
 
         Trade trade = trades.save(new Trade(portfolioId, instrument, TradeSide.SELL, quantity,
                 price.close(), price.date(), reason, runId));
+        List<LotClosure> realised = new ArrayList<>();
         for (LotAllocation a : allocations) {
             TaxLot lot = a.lot();
             lot.consume(a.quantity(), price.date());
-            closures.save(new LotClosure(trade, lot, a.quantity(), price.close(),
-                    gain(lot, a.quantity(), price.close()), TaxTerm.of(lot.getAcquiredOn(), price.date())));
+            realised.add(closures.save(new LotClosure(trade, lot, a.quantity(), price.close(),
+                    gain(lot, a.quantity(), price.close()), TaxTerm.of(lot.getHoldingSince(), price.date()))));
         }
+        int matches = 0;
+        if (!block && realisesLoss) {
+            // ADJUST: the sale goes through; any loss washed by a recent purchase is deferred into it.
+            matches = washSales.matchSale(portfolio, instrument, price.date(), realised,
+                    allocations.stream().map(a -> a.lot().getId()).toList()).size();
+        }
+        BigDecimal disallowed = realised.stream().map(LotClosure::getDisallowedLoss).reduce(BigDecimal.ZERO, BigDecimal::add);
         portfolio.addCash(outcome.proceeds());
         if (realisesLoss) {
             washSales.restrictAfterLoss(portfolioId, instrument, price.date());
@@ -156,7 +165,7 @@ public class TradeService {
                 portfolioId, instrument.getTicker(), quantity, methodLabel, reason, runId,
                 outcome.realizedShortTerm(), outcome.realizedLongTerm());
         return new SellResult(trade.getId(), instrument.getId(), instrument.getTicker(), price.date(), outcome,
-                portfolio.getCash());
+                portfolio.getCash(), disallowed, matches);
     }
 
     @Transactional
@@ -174,23 +183,28 @@ public class TradeService {
         if (cost.compareTo(portfolio.getCash()) > 0) {
             throw new BusinessRuleException("Insufficient cash: need " + cost + ", have " + portfolio.getCash());
         }
-        washSales.restrictedUntil(portfolioId, instrument, price.date()).ifPresent(until -> {
-            throw new BusinessRuleException("Wash-sale restriction: " + instrument.getTicker()
-                    + " cannot be bought until after " + until);
-        });
+        boolean block = portfolio.getWashSalePolicy() == Portfolio.WashSalePolicy.BLOCK;
+        if (block) {
+            washSales.restrictedUntil(portfolioId, instrument, price.date()).ifPresent(until -> {
+                throw new BusinessRuleException("Wash-sale restriction: " + instrument.getTicker()
+                        + " cannot be bought until after " + until);
+            });
+        }
         TradeReason reason = request.reason() != null ? request.reason() : TradeReason.MANUAL;
 
         Trade trade = trades.save(new Trade(portfolioId, instrument, TradeSide.BUY, quantity, price.close(),
                 price.date(), reason, runId));
         TaxLot lot = lots.save(new TaxLot(portfolioId, instrument, price.date(), quantity, price.close()));
         portfolio.addCash(cost.negate());
+        // ADJUST: a purchase within 30 days after a household loss sale washes that loss into this lot.
+        int matches = block ? 0 : washSales.matchPurchase(portfolio, lot, price.date()).size();
 
         audit.record("TRADE_BUY", "trade", trade.getId(), portfolioId, Map.of(
                 "ticker", instrument.getTicker(), "quantity", quantity, "price", price.close(), "cost", cost,
                 "reason", reason.name(), "runId", runId == null ? "" : runId.toString()));
         log.info("BUY portfolio={} ticker={} qty={} cost={}", portfolioId, instrument.getTicker(), quantity, cost);
         return new BuyResult(trade.getId(), lot.getId(), instrument.getId(), instrument.getTicker(), price.date(),
-                quantity, price.close(), cost, portfolio.getCash());
+                quantity, price.close(), cost, portfolio.getCash(), matches);
     }
 
     @Transactional(readOnly = true)
@@ -209,7 +223,7 @@ public class TradeService {
         for (LotAllocation a : allocations) {
             TaxLot lot = a.lot();
             BigDecimal g = gain(lot, a.quantity(), price.close());
-            TaxTerm term = TaxTerm.of(lot.getAcquiredOn(), sellDate);
+            TaxTerm term = TaxTerm.of(lot.getHoldingSince(), sellDate);
             if (term == TaxTerm.ST) {
                 st = st.add(g);
             } else {
@@ -228,9 +242,13 @@ public class TradeService {
         return Money.cash(price.subtract(lot.getCostBasisPerShare()).multiply(quantity));
     }
 
+    /** Locks the whole household (a wash sale can touch a sibling account's lots), in id order. */
     private Portfolio lockPortfolio(long id) {
-        return portfolios.findByIdForUpdate(id)
-                .orElseThrow(() -> new NotFoundException("Portfolio " + id + " not found"));
+        Portfolio p = washSales.lockHousehold(id);
+        if (p == null) {
+            throw new NotFoundException("Portfolio " + id + " not found");
+        }
+        return p;
     }
 
     private Portfolio portfolio(long id) {

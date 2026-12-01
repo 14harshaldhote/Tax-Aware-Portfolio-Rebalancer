@@ -48,6 +48,14 @@ public class LotClosure {
     @Column(nullable = false)
     private TaxTerm term;
 
+    /** Part of the loss deferred by the wash-sale rule (positive). Recognised gain = realizedGain + this. */
+    @Column(name = "disallowed_loss", nullable = false)
+    private BigDecimal disallowedLoss = BigDecimal.ZERO;
+
+    /** Loss shares already matched to a replacement purchase. */
+    @Column(name = "wash_matched_qty", nullable = false)
+    private BigDecimal washMatchedQty = BigDecimal.ZERO;
+
     protected LotClosure() {
     }
 
@@ -62,7 +70,30 @@ public class LotClosure {
         this.term = term;
     }
 
+    /** {@code shares} of this loss were washed by a replacement; {@code amount} of the loss is deferred. */
+    public void disallow(BigDecimal shares, BigDecimal amount) {
+        washMatchedQty = washMatchedQty.add(shares);
+        disallowedLoss = disallowedLoss.add(amount);
+    }
+
+    /** Loss shares not yet matched to a replacement. Zero for a gain. */
+    public BigDecimal unmatchedLossShares() {
+        return realizedGain.signum() < 0 ? quantity.subtract(washMatchedQty) : BigDecimal.ZERO;
+    }
+
+    /** Loss per share as a positive number (zero for a gain). */
+    public BigDecimal lossPerShare() {
+        return realizedGain.signum() < 0
+                ? realizedGain.negate().divide(quantity, 6, java.math.RoundingMode.HALF_EVEN) : BigDecimal.ZERO;
+    }
+
+    public BigDecimal recognizedGain() {
+        return realizedGain.add(disallowedLoss);
+    }
+
     public Long getId() { return id; }
+    public BigDecimal getDisallowedLoss() { return disallowedLoss; }
+    public BigDecimal getWashMatchedQty() { return washMatchedQty; }
     public Trade getTrade() { return trade; }
     public TaxLot getLot() { return lot; }
     public BigDecimal getQuantity() { return quantity; }

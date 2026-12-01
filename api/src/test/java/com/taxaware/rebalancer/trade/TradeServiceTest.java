@@ -51,10 +51,13 @@ class TradeServiceTest extends IntegrationTestBase {
     @BeforeEach
     void setUp() {
         aapl = jdbc.queryForObject("SELECT id FROM security WHERE ticker = 'AAPL'", Long.class);
+        // Its own household, so wash-sale matching can't see lots other tests left behind.
+        long household = jdbc.queryForObject("INSERT INTO household (name) VALUES ('trade test') RETURNING id", Long.class);
         portfolioId = jdbc.queryForObject("""
-                INSERT INTO portfolio (owner_id, name, benchmark_id, cash, lot_method)
-                SELECT u.id, 'Test', b.id, 0, 'HIFO' FROM app_user u, benchmark b WHERE u.email = 'demo@rebalancer.local' RETURNING id
-                """, Long.class);
+                INSERT INTO portfolio (owner_id, name, benchmark_id, cash, lot_method, household_id)
+                SELECT u.id, 'Test', b.id, 0, 'HIFO', ? FROM app_user u, benchmark b
+                WHERE u.email = 'demo@rebalancer.local' RETURNING id
+                """, Long.class, household);
         jdbc.update("INSERT INTO price_daily VALUES (?, DATE '2026-01-02', 190, 190)", aapl);
         lot("2022-03-01", "150"); // long-term, +$40/share
         lot("2024-01-02", "185"); // long-term, +$5/share
@@ -162,7 +165,8 @@ class TradeServiceTest extends IntegrationTestBase {
     }
 
     @Test
-    void aLossSaleRestrictsBuyingTheSameSecurityFor30Days() {
+    void aLossSaleRestrictsBuyingTheSameSecurityFor30DaysUnderTheBlockPolicy() {
+        jdbc.update("UPDATE portfolio SET wash_sale_policy = 'BLOCK' WHERE id = ?", portfolioId);
         trades.sell(portfolioId, new SellRequest(aapl, new BigDecimal("100"), LotMethod.HIFO, TradeReason.HARVEST));
         em.flush();
         assertThat(jdbc.queryForObject(
@@ -183,7 +187,8 @@ class TradeServiceTest extends IntegrationTestBase {
     }
 
     @Test
-    void harvestIsRefusedWhenTheSecurityWasBoughtInTheLast30Days() {
+    void harvestIsRefusedWhenTheSecurityWasBoughtInTheLast30DaysUnderTheBlockPolicy() {
+        jdbc.update("UPDATE portfolio SET wash_sale_policy = 'BLOCK' WHERE id = ?", portfolioId);
         jdbc.update("""
                 INSERT INTO trade (portfolio_id, security_id, side, quantity, price, trade_date, reason)
                 VALUES (?, ?, 'BUY', 1, 200, DATE '2025-12-20', 'MANUAL')

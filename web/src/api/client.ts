@@ -1,6 +1,6 @@
 import type {
   ApprovalResult, AuditEvent, Backtest, Frontier, HarvestScan, Holding, LotView, PortfolioSummary, Restriction, Run,
-  TrackingError, TradeView, TransitionPlan,
+  TrackingError, TradeView, TransitionPlan, TaxSummary, WashSale, CorporateAction,
 } from './types'
 import { getSession, getToken, setSession } from './auth'
 import type { Role, Session } from './auth'
@@ -102,6 +102,9 @@ export const api = {
   login: (email: string, password: string) => post<LoginResponse>('/auth/login', { email, password }),
   logout: () => post<void>('/auth/logout', { refreshToken: getSession()?.refreshToken ?? null }),
   audit: (id: number) => request<AuditEvent[]>(`/portfolios/${id}/audit`),
+  taxSummary: (id: number) => request<TaxSummary>(`/portfolios/${id}/tax-summary`),
+  washSales: (id: number) => request<WashSale[]>(`/portfolios/${id}/wash-sales`),
+  corporateActions: () => request<CorporateAction[]>('/corporate-actions'),
   portfolios: () => request<PortfolioSummary[]>('/portfolios'),
   portfolio: (id: number) => request<PortfolioSummary>(`/portfolios/${id}`),
   holdings: (id: number) => request<Holding[]>(`/portfolios/${id}/holdings`),

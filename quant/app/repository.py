@@ -51,7 +51,7 @@ def securities(conn: Connection) -> dict[int, Security]:
 
 def open_lots(conn: Connection, portfolio_id: int) -> list[Lot]:
     rows = conn.execute(
-        text("SELECT id, security_id, acquired_on, open_qty, cost_basis_per_share FROM tax_lot "
+        text("SELECT id, security_id, holding_since, open_qty, cost_basis_per_share FROM tax_lot "
              "WHERE portfolio_id = :p AND open_qty > 0"),
         {"p": portfolio_id},
     )
