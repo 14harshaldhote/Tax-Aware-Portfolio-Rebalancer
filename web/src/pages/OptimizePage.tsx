@@ -64,7 +64,7 @@ export default function OptimizePage() {
                   <XAxis dataKey="te" type="number" domain={['auto', 'auto']} unit="%" label={{ value: 'Tracking error after', position: 'insideBottom', offset: -12 }} />
                   <YAxis dataKey="tax" tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} label={{ value: 'Estimated tax', angle: -90, position: 'insideLeft' }} />
                   <Tooltip formatter={(v: number, n: string) => (n === 'tax' ? money(v) : `${v}%`)} />
-                  <Line type="monotone" dataKey="tax" stroke="#4f46e5" strokeWidth={2} dot={{ r: 4 }}>
+                  <Line type="monotone" dataKey="tax" stroke="#4f46e5" strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false}>
                     <LabelList dataKey="label" position="top" fontSize={10} />
                   </Line>
                 </LineChart>

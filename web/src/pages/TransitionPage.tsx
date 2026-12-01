@@ -76,8 +76,8 @@ export default function TransitionPage() {
                 <YAxis />
                 <Tooltip />
                 <Legend />
-                <Bar dataKey="Tracking error %" fill="#4f46e5" />
-                <Bar dataKey="Tax ($k)" fill="#f59e0b" />
+                <Bar dataKey="Tracking error %" fill="#4f46e5" isAnimationActive={false} />
+                <Bar dataKey="Tax ($k)" fill="#f59e0b" isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>

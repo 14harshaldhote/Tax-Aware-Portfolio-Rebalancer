@@ -90,8 +90,8 @@ export default function BacktestPage() {
                 <YAxis tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`} domain={['auto', 'auto']} />
                 <Tooltip formatter={(v: number) => money(v)} />
                 <Legend />
-                <Line type="monotone" dataKey="Naive" stroke="#94a3b8" dot={false} strokeWidth={2} />
-                <Line type="monotone" dataKey="Tax-aware" stroke="#4f46e5" dot={false} strokeWidth={2} />
+                <Line type="monotone" dataKey="Naive" stroke="#94a3b8" dot={false} strokeWidth={2} isAnimationActive={false} />
+                <Line type="monotone" dataKey="Tax-aware" stroke="#4f46e5" dot={false} strokeWidth={2} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>

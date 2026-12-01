@@ -111,7 +111,7 @@ export function CharityCard({ pid }: { pid: number }) {
       </p>
       <form className="mt-3 flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); setAsked(amount) }}>
         <label className="text-sm" htmlFor="gift">Gift</label>
-        <input id="gift" type="number" min={1} step={500} value={amount} onChange={(e) => setAmount(Number(e.target.value))}
+        <input id="gift" type="number" min={500} step={500} value={amount} onChange={(e) => setAmount(Number(e.target.value))}
           className="w-32 rounded-lg border border-slate-300 px-2 py-1 text-right text-sm" />
         <button className="btn-secondary" type="submit">Plan the gift</button>
       </form>

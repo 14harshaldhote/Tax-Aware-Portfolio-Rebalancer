@@ -24,7 +24,7 @@ export default function Layout() {
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-6 px-6 py-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-6 py-3">
           <div className="font-semibold text-indigo-700">Tax-Aware Rebalancer</div>
           <select
             aria-label="Portfolio"
@@ -51,7 +51,8 @@ export default function Layout() {
               </NavLink>
             ))}
           </nav>
-          <span className="ml-auto text-xs text-slate-500" title="Signed in as">
+          <div className="ml-auto flex items-center gap-2 whitespace-nowrap">
+          <span className="text-xs text-slate-500" title="Signed in as">
             {session?.email} · {session?.roles.join(', ')}
           </span>
           <button
@@ -65,6 +66,7 @@ export default function Layout() {
           >
             Sign out
           </button>
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-6 py-8">
