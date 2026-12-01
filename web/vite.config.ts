@@ -22,7 +22,7 @@ export default defineConfig({
       exclude: ['src/test/**', 'src/main.tsx'],
       reporter: ['text-summary', 'html'],
       // A floor just under today's numbers: coverage can only ratchet up.
-      thresholds: { lines: 50, branches: 70 },
+      thresholds: { lines: 70, branches: 72 },
     },
   },
 })
