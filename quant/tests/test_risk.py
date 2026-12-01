@@ -36,7 +36,8 @@ def test_swapping_into_a_correlated_stock_costs_little_tracking_error():
 def test_missing_names_count_as_zero_weight():
     cov = pd.DataFrame([[0.04, 0.0], [0.0, 0.04]], index=[1, 2], columns=[1, 2])
     assert risk.tracking_error(pd.Series({1: 1.0}), pd.Series({1: 0.5, 2: 0.5}), cov) == pytest.approx(
-        math.sqrt(0.25 * 0.04 * 2))
+        math.sqrt(0.25 * 0.04 * 2)
+    )
 
 
 def test_covariance_is_annualised_and_shrinkage_keeps_variances():

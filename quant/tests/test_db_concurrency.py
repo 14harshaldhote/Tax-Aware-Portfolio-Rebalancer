@@ -25,11 +25,20 @@ def engine():
 @pytest.fixture
 def run_id(engine):
     with engine.begin() as c:
-        pid = c.execute(text("INSERT INTO portfolio (owner_id, name, benchmark_id, cash) "
-                             "SELECT u.id, 'claim test', b.id, 0 FROM app_user u, benchmark b LIMIT 1 "
-                             "RETURNING id")).scalar_one()
-        rid = c.execute(text("INSERT INTO optimization_run (portfolio_id, status, lambda_tax) "
-                             "VALUES (:p, 'PENDING', 0.05) RETURNING id"), {"p": pid}).scalar_one()
+        pid = c.execute(
+            text(
+                "INSERT INTO portfolio (owner_id, name, benchmark_id, cash) "
+                "SELECT u.id, 'claim test', b.id, 0 FROM app_user u, benchmark b LIMIT 1 "
+                "RETURNING id"
+            )
+        ).scalar_one()
+        rid = c.execute(
+            text(
+                "INSERT INTO optimization_run (portfolio_id, status, lambda_tax) "
+                "VALUES (:p, 'PENDING', 0.05) RETURNING id"
+            ),
+            {"p": pid},
+        ).scalar_one()
     yield rid
     with engine.begin() as c:
         c.execute(text("DELETE FROM optimization_run WHERE id = :id"), {"id": rid})
@@ -60,15 +69,18 @@ def test_a_worker_that_lost_its_claim_cannot_write_a_result(engine, run_id):
     with engine.begin() as c:
         assert repository.claim_run(c, run_id, "slow", 300)
         # Pretend the claim went stale and another worker took over.
-        c.execute(text("UPDATE optimization_run SET claimed_at = now() - interval '10 minutes' WHERE id = :id"),
-                  {"id": run_id})
+        c.execute(
+            text("UPDATE optimization_run SET claimed_at = now() - interval '10 minutes' WHERE id = :id"),
+            {"id": run_id},
+        )
         assert repository.claim_run(c, run_id, "fast", 300)
 
     with engine.begin() as c:
         assert not repository.save_run_result(c, run_id, "{}", 0.02, 0.01, 0, 0, 1, owner="slow")
         assert repository.save_run_result(c, run_id, "{}", 0.02, 0.01, 0, 0, 1, owner="fast")
-        row = c.execute(text("SELECT status, claimed_by, based_on_version FROM optimization_run WHERE id = :id"),
-                        {"id": run_id}).one()
+        row = c.execute(
+            text("SELECT status, claimed_by, based_on_version FROM optimization_run WHERE id = :id"), {"id": run_id}
+        ).one()
     assert tuple(row) == ("COMPLETED", "fast", 1)
 
 

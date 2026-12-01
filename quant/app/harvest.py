@@ -144,8 +144,16 @@ def scan(
         loss = (price - lot.cost_basis) * lot.open_qty
         rate = settings.rate_short_term if lot_term == "ST" else settings.rate_long_term
         by_security.setdefault(lot.security_id, []).append(
-            HarvestLot(lot.lot_id, lot.acquired_on, lot.open_qty, lot.cost_basis, round(loss, 2),
-                       round(loss_pct, 4), lot_term, round(-loss * rate, 2))
+            HarvestLot(
+                lot.lot_id,
+                lot.acquired_on,
+                lot.open_qty,
+                lot.cost_basis,
+                round(loss, 2),
+                round(loss_pct, 4),
+                lot_term,
+                round(-loss * rate, 2),
+            )
         )
 
     opportunities = []

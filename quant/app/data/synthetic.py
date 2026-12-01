@@ -39,13 +39,56 @@ SECTOR_BETA = {
 
 # Approximate starting prices so charts look familiar. Unknown tickers start at 100.
 START_PRICE = {
-    "AAPL": 125, "MSFT": 240, "NVDA": 15, "AVGO": 56, "ORCL": 82, "CRM": 135, "ADBE": 340, "AMD": 65,
-    "CSCO": 48, "GOOGL": 89, "GOOG": 90, "META": 125, "NFLX": 295, "DIS": 92, "VZ": 39, "AMZN": 85,
-    "TSLA": 110, "HD": 320, "MCD": 265, "NKE": 118, "PG": 152, "KO": 63, "PEP": 180, "WMT": 47,
-    "COST": 460, "LLY": 365, "UNH": 500, "JNJ": 178, "MRK": 110, "ABBV": 162, "PFE": 51, "TMO": 550,
-    "JPM": 135, "BAC": 34, "WFC": 42, "GS": 345, "MS": 86, "V": 208, "MA": 350, "BRK.B": 308,
-    "XOM": 110, "CVX": 178, "COP": 118, "SLB": 53, "CAT": 240, "HON": 214, "GE": 66, "UPS": 175,
-    "NEE": 84, "DUK": 103,
+    "AAPL": 125,
+    "MSFT": 240,
+    "NVDA": 15,
+    "AVGO": 56,
+    "ORCL": 82,
+    "CRM": 135,
+    "ADBE": 340,
+    "AMD": 65,
+    "CSCO": 48,
+    "GOOGL": 89,
+    "GOOG": 90,
+    "META": 125,
+    "NFLX": 295,
+    "DIS": 92,
+    "VZ": 39,
+    "AMZN": 85,
+    "TSLA": 110,
+    "HD": 320,
+    "MCD": 265,
+    "NKE": 118,
+    "PG": 152,
+    "KO": 63,
+    "PEP": 180,
+    "WMT": 47,
+    "COST": 460,
+    "LLY": 365,
+    "UNH": 500,
+    "JNJ": 178,
+    "MRK": 110,
+    "ABBV": 162,
+    "PFE": 51,
+    "TMO": 550,
+    "JPM": 135,
+    "BAC": 34,
+    "WFC": 42,
+    "GS": 345,
+    "MS": 86,
+    "V": 208,
+    "MA": 350,
+    "BRK.B": 308,
+    "XOM": 110,
+    "CVX": 178,
+    "COP": 118,
+    "SLB": 53,
+    "CAT": 240,
+    "HON": 214,
+    "GE": 66,
+    "UPS": 175,
+    "NEE": 84,
+    "DUK": 103,
 }
 
 # Market regimes as (fraction of the period, annualised drift).
@@ -67,7 +110,7 @@ def _market_drift(n_days: int) -> np.ndarray:
     drift = np.empty(n_days)
     pos = 0
     for i, (fraction, annual) in enumerate(REGIMES):
-        length = n_days - pos if i == len(REGIMES) - 1 else int(round(fraction * n_days))
+        length = n_days - pos if i == len(REGIMES) - 1 else round(fraction * n_days)
         drift[pos : pos + length] = annual / TRADING_DAYS
         pos += length
     return drift
@@ -77,9 +120,7 @@ def _demeaned(x: np.ndarray) -> np.ndarray:
     return x - x.mean()
 
 
-def generate_prices(
-    securities: list[SecurityInfo], start: date, end: date, seed: int = 42
-) -> pd.DataFrame:
+def generate_prices(securities: list[SecurityInfo], start: date, end: date, seed: int = 42) -> pd.DataFrame:
     """Return a long DataFrame with columns ticker, price_date, close, adj_close."""
     rng = np.random.default_rng(seed)
     days = business_days(start, end)

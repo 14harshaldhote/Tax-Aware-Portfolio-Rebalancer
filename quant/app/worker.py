@@ -26,6 +26,7 @@ import os
 import signal
 import socket
 import time
+from typing import cast
 
 import redis
 
@@ -33,8 +34,8 @@ from app import db, events, repository
 from app.main import OptimizeRequest, RunNotOwned, run_optimization
 
 GROUP = "quant"
-CLAIM_IDLE_MS = 60_000   # Redis: re-deliver a message nobody acknowledged for a minute
-CLAIM_STALE_S = 300      # Postgres: a RUNNING claim this old belongs to a dead worker
+CLAIM_IDLE_MS = 60_000  # Redis: re-deliver a message nobody acknowledged for a minute
+CLAIM_STALE_S = 300  # Postgres: a RUNNING claim this old belongs to a dead worker
 log = logging.getLogger("worker")
 
 
@@ -52,9 +53,14 @@ def handle(r: redis.Redis, fields: dict[str, str], worker: str = "worker") -> st
         log.info("run_id=%s not claimable by %s; skipping duplicate delivery", run_id, worker)
         return "SKIPPED"
     options = json.loads(fields["options"]) if fields.get("options") else {}
-    req = OptimizeRequest(portfolio_id=int(fields["portfolio_id"]), lambda_tax=float(fields["lambda_tax"]),
-                          kappa=_float(fields.get("kappa")), gain_budget=_float(fields.get("gain_budget")),
-                          run_id=run_id, **options)
+    req = OptimizeRequest(
+        portfolio_id=int(fields["portfolio_id"]),
+        lambda_tax=float(fields["lambda_tax"]),
+        kappa=_float(fields.get("kappa")),
+        gain_budget=_float(fields.get("gain_budget")),
+        run_id=run_id,
+        **options,
+    )
     try:
         result = run_optimization(req, worker=worker)
         status, detail = "COMPLETED", f"te {result.tracking_error_before:.4f} -> {result.tracking_error_after:.4f}"
@@ -64,8 +70,11 @@ def handle(r: redis.Redis, fields: dict[str, str], worker: str = "worker") -> st
     except Exception as e:  # noqa: BLE001 - any failure is recorded on the run by run_optimization
         status, detail = "FAILED", str(e)[:500]
         log.warning("run_id=%s failed: %s", run_id, e)
-    events.publish(r, events.OPTIMIZATION_COMPLETED,
-                   {"run_id": run_id, "portfolio_id": req.portfolio_id, "status": status, "detail": detail})
+    events.publish(
+        r,
+        events.OPTIMIZATION_COMPLETED,
+        {"run_id": run_id, "portfolio_id": req.portfolio_id, "status": status, "detail": detail},
+    )
     log.info("run_id=%s %s (%s)", run_id, status, detail)
     return status
 
@@ -73,16 +82,20 @@ def handle(r: redis.Redis, fields: dict[str, str], worker: str = "worker") -> st
 def process_batch(r: redis.Redis, consumer: str, block_ms: int = 5000) -> int:
     """Claim stale messages, then read new ones; handle and acknowledge each. Returns messages handled."""
     stream = events.OPTIMIZATION_REQUESTED
-    _, claimed, *_ = r.xautoclaim(stream, GROUP, consumer, min_idle_time=CLAIM_IDLE_MS, start_id="0-0", count=10)
+    # redis-py annotates sync and async clients together, so its return types say "maybe awaitable": cast.
+    _, claimed, *_ = cast(
+        list, r.xautoclaim(stream, GROUP, consumer, min_idle_time=CLAIM_IDLE_MS, start_id="0-0", count=10)
+    )
     messages = list(claimed)
     if not messages:
-        for _, entries in r.xreadgroup(GROUP, consumer, {stream: ">"}, count=10, block=block_ms) or []:
+        batches = cast(list, r.xreadgroup(GROUP, consumer, {stream: ">"}, count=10, block=block_ms) or [])
+        for _, entries in batches:
             messages.extend(entries)
     for message_id, fields in messages:
         if fields:  # a trimmed message comes back with no fields; just acknowledge it
             try:
                 handle(r, fields, consumer)
-            except Exception:  # noqa: BLE001 - infrastructure trouble (e.g. database down), not a bad run
+            except Exception:
                 # Leave it unacknowledged: XAUTOCLAIM hands it out again after CLAIM_IDLE_MS.
                 log.exception("Could not process %s; will retry", message_id)
                 continue
@@ -110,7 +123,7 @@ def main() -> None:
         except redis.ConnectionError as e:
             log.warning("Redis unavailable (%s); retrying", e)
             time.sleep(2)
-        except Exception:  # noqa: BLE001 - keep the worker alive; the message stays pending
+        except Exception:
             log.exception("Worker loop error")
             time.sleep(2)
 

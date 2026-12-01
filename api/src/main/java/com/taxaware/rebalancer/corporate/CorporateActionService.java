@@ -19,6 +19,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -86,12 +87,12 @@ public class CorporateActionService {
         Instrument target = r.newSecurityId() == null ? null : instrument(r.newSecurityId());
         long actionId;
         try {
-            actionId = jdbc.queryForObject("""
+            actionId = Objects.requireNonNull(jdbc.queryForObject("""
                     INSERT INTO corporate_action (security_id, kind, ex_date, ratio, cash_per_share, new_security_id,
                                                   basis_allocation, created_by)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id
                     """, Long.class, r.securityId(), r.kind().name(), r.exDate(), r.ratio(), r.cashPerShare(),
-                    r.newSecurityId(), r.basisAllocation(), CurrentUser.find().map(CurrentUser::id).orElse(null));
+                    r.newSecurityId(), r.basisAllocation(), CurrentUser.find().map(CurrentUser::id).orElse(null)));
         } catch (DuplicateKeyException e) {
             throw new BusinessRuleException("A " + r.kind() + " for " + security.getTicker() + " on " + r.exDate()
                     + " has already been applied");

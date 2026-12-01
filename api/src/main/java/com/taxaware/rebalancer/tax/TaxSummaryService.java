@@ -82,8 +82,8 @@ public class TaxSummaryService {
                 JOIN portfolio p ON p.id = x.portfolio_id
                 WHERE (p.household_id = ? OR p.id = ?) AND p.account_type = 'TAXABLE' GROUP BY 1
                 """, household, portfolioId);
-        Map<Integer, BigDecimal> deferred = sumByYear(washSql(false), household, portfolioId);
-        Map<Integer, BigDecimal> lost = sumByYear(washSql(true), household, portfolioId);
+        Map<Integer, BigDecimal> deferred = sumByYear(WASH_SQL, household, portfolioId, false);
+        Map<Integer, BigDecimal> lost = sumByYear(WASH_SQL, household, portfolioId, true);
 
         TreeSet<Integer> years = new TreeSet<>(gains.keySet());
         years.addAll(dividends.keySet());
@@ -128,14 +128,12 @@ public class TaxSummaryService {
                 portfolioId);
     }
 
-    private static String washSql(boolean permanent) {
-        return """
-                SELECT EXTRACT(YEAR FROM t.trade_date)::int, SUM(w.disallowed_loss)
-                FROM wash_sale_event w JOIN lot_closure c ON c.id = w.loss_closure_id JOIN trade t ON t.id = c.trade_id
-                JOIN portfolio p ON p.id = t.portfolio_id
-                WHERE (p.household_id = ? OR p.id = ?) AND w.permanent = %s GROUP BY 1
-                """.formatted(permanent);
-    }
+    private static final String WASH_SQL = """
+            SELECT EXTRACT(YEAR FROM t.trade_date)::int, SUM(w.disallowed_loss)
+            FROM wash_sale_event w JOIN lot_closure c ON c.id = w.loss_closure_id JOIN trade t ON t.id = c.trade_id
+            JOIN portfolio p ON p.id = t.portfolio_id
+            WHERE (p.household_id = ? OR p.id = ?) AND w.permanent = ? GROUP BY 1
+            """;
 
     private Map<Integer, BigDecimal> sumByYear(String sql, Object... args) {
         Map<Integer, BigDecimal> out = new HashMap<>();

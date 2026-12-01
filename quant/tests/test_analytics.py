@@ -29,7 +29,7 @@ def test_drift_and_cash_trigger_with_reasons():
 
 
 def test_harvestable_loss_triggers():
-    lots = [Lot(1, 1, date(2026, 1, 1), 100, 200.0)]      # 50% down, $10k loss
+    lots = [Lot(1, 1, date(2026, 1, 1), 100, 200.0)]  # 50% down, $10k loss
     c = rebalance_check(BENCH, BENCH, COV, lots, {1: 100.0}, 0.0, SECS, SETTINGS)
     assert c.harvestable_loss == pytest.approx(-10_000)
     assert any("harvested" in r for r in c.reasons)
@@ -57,14 +57,14 @@ def test_brinson_pure_allocation_has_no_selection():
 def test_charity_gives_highest_gain_long_term_lots_first():
     as_of = date(2026, 12, 1)
     lots = [
-        Lot(1, 1, date(2020, 1, 1), 100, 20.0),     # LT, 80% gain
-        Lot(2, 2, date(2020, 1, 1), 100, 90.0),     # LT, 10% gain
-        Lot(3, 3, date(2026, 10, 1), 100, 10.0),    # ST: skipped
-        Lot(4, 1, date(2020, 1, 1), 100, 150.0),    # loss: skipped
+        Lot(1, 1, date(2020, 1, 1), 100, 20.0),  # LT, 80% gain
+        Lot(2, 2, date(2020, 1, 1), 100, 90.0),  # LT, 10% gain
+        Lot(3, 3, date(2026, 10, 1), 100, 10.0),  # ST: skipped
+        Lot(4, 1, date(2020, 1, 1), 100, 150.0),  # loss: skipped
     ]
     prices = {1: 100.0, 2: 100.0, 3: 100.0}
     plan = charity_plan(lots, prices, SECS, SETTINGS, 12_000, as_of)
-    assert [l.lot_id for l in plan.lots] == [1, 2]
+    assert [d.lot_id for d in plan.lots] == [1, 2]
     assert plan.lots[0].shares == 100 and plan.lots[1].shares == pytest.approx(20)
     assert plan.donated_value == pytest.approx(12_000)
     assert plan.tax_avoided == pytest.approx((8_000 + 200) * 0.20)

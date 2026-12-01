@@ -14,5 +14,13 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     globals: true,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/test/**', 'src/main.tsx'],
+      reporter: ['text-summary', 'html'],
+      // A floor just under today's numbers: coverage can only ratchet up.
+      thresholds: { lines: 50, branches: 70 },
+    },
   },
 })

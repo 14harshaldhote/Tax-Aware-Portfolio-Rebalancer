@@ -34,7 +34,8 @@ public class BacktestService {
 
     // sync = true: if ten requests miss at once, one computes and nine wait for it (per API instance)
     // instead of ten identical 1-second backtests hitting the quant engine (a "cache stampede").
-    @Cacheable(cacheNames = CacheConfig.BACKTEST, sync = true, key = "#portfolioId + ':' + #lambdaTax + ':' + #rebalanceDays + ':' + #initialValue + ':' + #spreadBps + ':' + #trigger")
+    @Cacheable(cacheNames = CacheConfig.BACKTEST, sync = true,
+            key = "#portfolioId + ':' + #lambdaTax + ':' + #rebalanceDays + ':' + #initialValue + ':' + #spreadBps + ':' + #trigger")
     public Backtest run(long portfolioId, double lambdaTax, int rebalanceDays, double initialValue, double spreadBps,
                         String trigger) {
         if (!portfolios.existsById(portfolioId)) {

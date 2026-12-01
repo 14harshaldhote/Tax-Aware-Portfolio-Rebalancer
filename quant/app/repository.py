@@ -22,7 +22,7 @@ class PortfolioInfo:
     benchmark_id: int
     cash: float
     settings: TaxSettings
-    version: int = 0      # bumped by the API on every trade; stored on proposals for the approval check
+    version: int = 0  # bumped by the API on every trade; stored on proposals for the approval check
 
 
 def latest_price_date(conn: Connection) -> date:
@@ -34,14 +34,17 @@ def latest_price_date(conn: Connection) -> date:
 
 def portfolio(conn: Connection, portfolio_id: int) -> PortfolioInfo:
     row = conn.execute(
-        text("SELECT id, name, benchmark_id, cash, tax_rate_st, tax_rate_lt, tlh_threshold_pct, version "
-             "FROM portfolio WHERE id = :id"),
+        text(
+            "SELECT id, name, benchmark_id, cash, tax_rate_st, tax_rate_lt, tlh_threshold_pct, version "
+            "FROM portfolio WHERE id = :id"
+        ),
         {"id": portfolio_id},
     ).one_or_none()
     if row is None:
         raise NotFound(f"Portfolio {portfolio_id} not found")
-    return PortfolioInfo(row[0], row[1], row[2], float(row[3]),
-                         TaxSettings(float(row[4]), float(row[5]), float(row[6])), int(row[7]))
+    return PortfolioInfo(
+        row[0], row[1], row[2], float(row[3]), TaxSettings(float(row[4]), float(row[5]), float(row[6])), int(row[7])
+    )
 
 
 def securities(conn: Connection) -> dict[int, Security]:
@@ -51,8 +54,10 @@ def securities(conn: Connection) -> dict[int, Security]:
 
 def open_lots(conn: Connection, portfolio_id: int) -> list[Lot]:
     rows = conn.execute(
-        text("SELECT id, security_id, holding_since, open_qty, cost_basis_per_share FROM tax_lot "
-             "WHERE portfolio_id = :p AND open_qty > 0"),
+        text(
+            "SELECT id, security_id, holding_since, open_qty, cost_basis_per_share FROM tax_lot "
+            "WHERE portfolio_id = :p AND open_qty > 0"
+        ),
         {"p": portfolio_id},
     )
     return [Lot(r[0], r[1], r[2], float(r[3]), float(r[4])) for r in rows]
@@ -77,8 +82,10 @@ def price_matrix(conn: Connection, as_of: date, lookback_days: int) -> pd.DataFr
 def prices_on(conn: Connection, as_of: date) -> dict[int, float]:
     """Close for each security on the latest date at or before as_of."""
     rows = conn.execute(
-        text("SELECT DISTINCT ON (security_id) security_id, close FROM price_daily "
-             "WHERE price_date <= :d ORDER BY security_id, price_date DESC"),
+        text(
+            "SELECT DISTINCT ON (security_id) security_id, close FROM price_daily "
+            "WHERE price_date <= :d ORDER BY security_id, price_date DESC"
+        ),
         {"d": as_of},
     )
     return {r[0]: float(r[1]) for r in rows}
@@ -86,8 +93,10 @@ def prices_on(conn: Connection, as_of: date) -> dict[int, float]:
 
 def benchmark_weights(conn: Connection, benchmark_id: int) -> pd.Series:
     rows = conn.execute(
-        text("SELECT security_id, weight FROM benchmark_weight WHERE benchmark_id = :b "
-             "AND as_of = (SELECT MAX(as_of) FROM benchmark_weight WHERE benchmark_id = :b)"),
+        text(
+            "SELECT security_id, weight FROM benchmark_weight WHERE benchmark_id = :b "
+            "AND as_of = (SELECT MAX(as_of) FROM benchmark_weight WHERE benchmark_id = :b)"
+        ),
         {"b": benchmark_id},
     )
     return pd.Series({r[0]: float(r[1]) for r in rows}, dtype=float)
@@ -95,8 +104,10 @@ def benchmark_weights(conn: Connection, benchmark_id: int) -> pd.Series:
 
 def recent_buys(conn: Connection, portfolio_id: int, since: date) -> dict[int, date]:
     rows = conn.execute(
-        text("SELECT security_id, MAX(trade_date) FROM trade WHERE portfolio_id = :p AND side = 'BUY' "
-             "AND trade_date >= :since GROUP BY security_id"),
+        text(
+            "SELECT security_id, MAX(trade_date) FROM trade WHERE portfolio_id = :p AND side = 'BUY' "
+            "AND trade_date >= :since GROUP BY security_id"
+        ),
         {"p": portfolio_id, "since": since},
     )
     return {r[0]: r[1] for r in rows}
@@ -119,13 +130,14 @@ def current_weights(lots: list[Lot], prices: dict[int, float], cash: float) -> p
     return pd.Series({k: v / total for k, v in values.items()}, dtype=float) if total > 0 else pd.Series(dtype=float)
 
 
-def mark_run(conn: Connection, run_id: int, status: str, error: str | None = None,
-             owner: str | None = None) -> None:
+def mark_run(conn: Connection, run_id: int, status: str, error: str | None = None, owner: str | None = None) -> None:
     """Set a run's status. With an owner, only while that worker holds the claim and the run is RUNNING."""
     # One bound value used twice must have one SQL type, so cast it: Postgres refuses to guess.
-    sql = ("UPDATE optimization_run SET status = CAST(:s AS varchar), error = :e, "
-           "completed_at = CASE WHEN CAST(:s AS varchar) IN ('COMPLETED', 'FAILED') "
-           "THEN now() ELSE completed_at END WHERE id = :id")
+    sql = (
+        "UPDATE optimization_run SET status = CAST(:s AS varchar), error = :e, "
+        "completed_at = CASE WHEN CAST(:s AS varchar) IN ('COMPLETED', 'FAILED') "
+        "THEN now() ELSE completed_at END WHERE id = :id"
+    )
     params = {"s": status, "e": error, "id": run_id}
     if owner is not None:
         sql += " AND status = 'RUNNING' AND claimed_by = :owner"
@@ -142,23 +154,42 @@ def claim_run(conn: Connection, run_id: int, worker: str, stale_after_s: int) ->
     is older than stale_after_s belonged to a worker that died, and can be taken over.
     """
     row = conn.execute(
-        text("UPDATE optimization_run SET status = 'RUNNING', claimed_by = :w, claimed_at = now() "
-             "WHERE id = :id AND (status = 'PENDING' OR (status = 'RUNNING' "
-             "AND claimed_at < now() - make_interval(secs => :stale))) RETURNING id"),
+        text(
+            "UPDATE optimization_run SET status = 'RUNNING', claimed_by = :w, claimed_at = now() "
+            "WHERE id = :id AND (status = 'PENDING' OR (status = 'RUNNING' "
+            "AND claimed_at < now() - make_interval(secs => :stale))) RETURNING id"
+        ),
         {"w": worker, "id": run_id, "stale": stale_after_s},
     ).first()
     return row is not None
 
 
-def save_run_result(conn: Connection, run_id: int, result_json: str, te_before: float, te_after: float,
-                    tax_cost: float, tax_saved: float, based_on_version: int | None = None,
-                    owner: str | None = None) -> bool:
+def save_run_result(
+    conn: Connection,
+    run_id: int,
+    result_json: str,
+    te_before: float,
+    te_after: float,
+    tax_cost: float,
+    tax_saved: float,
+    based_on_version: int | None = None,
+    owner: str | None = None,
+) -> bool:
     """Store a solved proposal. With an owner, only if that worker still holds the claim. True if stored."""
-    sql = ("UPDATE optimization_run SET status = 'COMPLETED', result = CAST(:r AS jsonb), "
-           "tracking_error_before = :tb, tracking_error_after = :ta, est_tax_cost = :tc, est_tax_saved = :ts, "
-           "based_on_version = :v, completed_at = now(), error = NULL WHERE id = :id")
-    params = {"r": result_json, "tb": te_before, "ta": te_after, "tc": tax_cost, "ts": tax_saved,
-              "v": based_on_version, "id": run_id}
+    sql = (
+        "UPDATE optimization_run SET status = 'COMPLETED', result = CAST(:r AS jsonb), "
+        "tracking_error_before = :tb, tracking_error_after = :ta, est_tax_cost = :tc, est_tax_saved = :ts, "
+        "based_on_version = :v, completed_at = now(), error = NULL WHERE id = :id"
+    )
+    params = {
+        "r": result_json,
+        "tb": te_before,
+        "ta": te_after,
+        "tc": tax_cost,
+        "ts": tax_saved,
+        "v": based_on_version,
+        "id": run_id,
+    }
     if owner is not None:
         sql += " AND status = 'RUNNING' AND claimed_by = :owner"
         params["owner"] = owner
@@ -181,8 +212,11 @@ def run_status(conn: Connection, run_id: int) -> str | None:
 
 def benchmark_schedule(conn: Connection, benchmark_id: int) -> list[tuple[date, pd.Series]]:
     """Every dated weight set of a benchmark, oldest first: its point-in-time membership."""
-    df = pd.read_sql(text("SELECT as_of, security_id, weight FROM benchmark_weight WHERE benchmark_id = :b"),
-                     conn, params={"b": benchmark_id})
+    df = pd.read_sql(
+        text("SELECT as_of, security_id, weight FROM benchmark_weight WHERE benchmark_id = :b"),
+        conn,
+        params={"b": benchmark_id},
+    )
     return [(d, g.set_index("security_id")["weight"].astype(float)) for d, g in df.groupby("as_of", sort=True)]
 
 
@@ -192,8 +226,9 @@ def delistings(conn: Connection) -> dict[int, date]:
 
 
 def exclusions(conn: Connection, portfolio_id: int) -> set[int]:
-    rows = conn.execute(text("SELECT security_id FROM portfolio_exclusion WHERE portfolio_id = :p"),
-                        {"p": portfolio_id})
+    rows = conn.execute(
+        text("SELECT security_id FROM portfolio_exclusion WHERE portfolio_id = :p"), {"p": portfolio_id}
+    )
     return {r[0] for r in rows}
 
 
@@ -216,8 +251,10 @@ def holdings_at(conn: Connection, portfolio_id: int, day: date) -> dict[int, flo
 def adj_closes_on(conn: Connection, day: date) -> dict[int, float]:
     """Adjusted close for each security on the latest date at or before `day` (for period returns)."""
     rows = conn.execute(
-        text("SELECT DISTINCT ON (security_id) security_id, adj_close FROM price_daily "
-             "WHERE price_date <= :d ORDER BY security_id, price_date DESC"),
+        text(
+            "SELECT DISTINCT ON (security_id) security_id, adj_close FROM price_daily "
+            "WHERE price_date <= :d ORDER BY security_id, price_date DESC"
+        ),
         {"d": day},
     )
     return {r[0]: float(r[1]) for r in rows}

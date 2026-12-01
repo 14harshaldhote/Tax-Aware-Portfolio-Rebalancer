@@ -18,7 +18,13 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: api/pom.xml
-      - run: mvn -B -f api/pom.xml verify
+      - name: Tests, Checkstyle, SpotBugs and the JaCoCo coverage floor
+        run: mvn -B -f api/pom.xml verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: api-coverage
+          path: api/target/site/jacoco/
 
   quant:
     name: Quant engine (pytest)
@@ -46,7 +52,14 @@ jobs:
         env:
           PGPASSWORD: rebalancer
         run: for f in api/src/main/resources/db/migration/V*.sql; do psql -h localhost -U rebalancer -d rebalancer -v ON_ERROR_STOP=1 -q -f "$f"; done
-      - run: pytest -q
+      - name: Lint (ruff) and format check
+        run: ruff check . && ruff format --check .
+        working-directory: quant
+      - name: Type check (mypy)
+        run: mypy
+        working-directory: quant
+      - name: Tests with the coverage floor
+        run: pytest -q --cov
         working-directory: quant
 
   web:
@@ -63,7 +76,10 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - run: npx vitest run
+      - name: Type check and ESLint
+        run: npm run lint
+      - name: Tests with the coverage floor
+        run: npx vitest run --coverage
       - run: npm run build
 
   images:
