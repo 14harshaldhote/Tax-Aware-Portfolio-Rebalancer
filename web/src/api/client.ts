@@ -2,6 +2,7 @@ import type {
   ApprovalResult, AuditEvent, Attribution, Backtest, BacktestTrigger, CharityPlan, Exclusion, Frontier, HarvestScan,
   Holding, LotView, PortfolioSummary, RebalanceCheck, Restriction, Run, Security, TrackingError, TradeOptions, TradeView,
   TransitionPlan, TaxSummary, WashSale, CorporateAction, Client, HistoryPoint, AdminUser, RoleInfo, AuditVerification,
+  Attention, PreTrade, TaxYtd,
 } from './types'
 import { getSession, getToken, setSession } from './auth'
 import type { Role, Session } from './auth'
@@ -136,6 +137,11 @@ export const api = {
   backtest: (id: number, lambda: number, trigger: BacktestTrigger = 'calendar') =>
     request<Backtest>(`/portfolios/${id}/backtest?lambda=${lambda}&trigger=${trigger}`),
   clients: () => request<Client[]>('/clients'),
+  client: (householdId: number) => request<Client>(`/clients/${householdId}`),
+  attention: () => request<Attention>('/attention'),
+  taxYtd: (id: number) => request<TaxYtd>(`/portfolios/${id}/tax-ytd`),
+  setGainBudget: (id: number, budget: number | null) => put<TaxYtd>(`/portfolios/${id}/gain-budget`, { budget }),
+  preTradeChecks: (runId: number) => request<PreTrade>(`/optimizations/${runId}/checks`),
   history: (id: number, days: number) => request<HistoryPoint[]>(`/portfolios/${id}/history?days=${days}`),
   adminUsers: () => request<AdminUser[]>('/admin/users'),
   adminRoles: () => request<RoleInfo[]>('/admin/roles'),

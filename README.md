@@ -38,6 +38,11 @@ This app does it automatically, and a person still approves every trade.
 | **Proposals with approval** | The optimizer only *proposes* trades. A second person must approve before anything is booked (four-eyes rule) |
 | **Transition planner** | Moves a concentrated portfolio, such as a founder's stock, into the index over several years without realising more than a set amount of gains each year |
 | **Backtest** | Runs a tax-aware strategy and a naive one side by side over price history, and reports the tax saved (*tax alpha*) |
+| **Tax savings this year** | Each account shows the losses harvested so far this year, the tax they save at the account's rates, and net short- and long-term gains |
+| **Capital gains budget** | A yearly limit on realised gains per account, with a meter that turns amber at 80% and red past the limit |
+| **Needs attention** | One list across the whole book, worst first: proposals waiting for sign-off, accounts drifting from the index, losses worth harvesting, budgets nearly used and idle cash, each one click from the fix |
+| **Household view** | All of a family's accounts together: combined value, the split by account, one tax year netted across them, and wash sales between accounts |
+| **Pre-trade checklist** | Before approving, the approver sees each check passed or failed: a second person, no restricted buys, cash stays positive, gains within budget, tracking error falls |
 | **Tax summary** | Nets short-term and long-term gains and losses for the year, applies the $3,000 offset against income, and carries the rest forward |
 | **Audit trail** | Every sign-in, proposal, approval and trade is recorded in a tamper-evident log |
 | **Client book** | Every household and its accounts on one page, with a switcher to jump to any account |
@@ -91,11 +96,14 @@ For an advisory firm, the benefits are:
 
 ## Screenshots
 
-**Clients.** Every household the user can see, its value split into cost and unrealised gain, and each account one click away.
+**Clients.** What needs attention across the book, worst first, next to every household's value split into cost and unrealised gain.
 ![Clients](docs/screenshots/02-clients.png)
 
-**Overview.** Value, gain, return against the index and tracking error; performance and sector charts; holdings tinted green or red by gain.
+**Overview.** Value, gain, return against the index and tracking error; this year's tax savings and the capital gains budget; performance and sector charts; holdings tinted green or red by gain.
 ![Overview](docs/screenshots/03-overview.png)
+
+**Household.** A family's accounts together: combined value, the split by account, each account's tracking error and budget, one netted tax year and wash sales between accounts.
+![Household](docs/screenshots/13-household.png)
 
 **Client switcher.** Search and jump to any account of any client.
 ![Client switcher](docs/screenshots/04-switcher.png)
@@ -106,7 +114,7 @@ For an advisory firm, the benefits are:
 **Optimizer.** The curve shows how much tax each point of tracking error costs. Pick the balance with the slider, add trading constraints, and run.
 ![Optimize](docs/screenshots/06-optimize.png)
 
-**Proposal.** The suggested sells (by lot) and buys, waiting for a second person to approve. Here tracking error falls from 7.86% to 3.48%.
+**Proposal.** The suggested sells (by lot) and buys with a pre-trade checklist, waiting for a second person to approve. Here tracking error falls from 7.86% to 3.48%, and the checklist flags that the gains would pass the account's yearly budget.
 ![Proposal](docs/screenshots/07-proposal.png)
 
 **Transition planner.** Moves a concentrated portfolio into the index over several years within a yearly gains budget.

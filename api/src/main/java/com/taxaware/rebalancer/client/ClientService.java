@@ -1,5 +1,6 @@
 package com.taxaware.rebalancer.client;
 
+import com.taxaware.rebalancer.common.NotFoundException;
 import com.taxaware.rebalancer.portfolio.PortfolioDtos.PortfolioSummary;
 import com.taxaware.rebalancer.portfolio.PortfolioService;
 import java.math.BigDecimal;
@@ -78,5 +79,11 @@ public class ClientService {
 
     private static BigDecimal sum(List<PortfolioSummary> list, java.util.function.Function<PortfolioSummary, BigDecimal> f) {
         return list.stream().map(f).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** One household the caller can see; 404 when it does not exist or none of its accounts are visible. */
+    public Client client(long householdId) {
+        return clients().stream().filter(c -> c.householdId() == householdId).findFirst()
+                .orElseThrow(() -> new NotFoundException("Household " + householdId + " not found"));
     }
 }

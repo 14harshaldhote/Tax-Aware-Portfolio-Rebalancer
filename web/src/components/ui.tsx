@@ -135,7 +135,7 @@ export function WeightBar({ weight, benchmark, max }: { weight: number; benchmar
 
 /** Page title with optional data chips under it and actions on the right. No prose subtitles. */
 export function PageHeader({ title, subtitle, actions, eyebrow }: {
-  title: string
+  title: ReactNode
   subtitle?: ReactNode
   actions?: ReactNode
   eyebrow?: ReactNode

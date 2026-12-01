@@ -17,6 +17,13 @@ const run = {
 }
 
 beforeEach(() => setSession({ token: 't', refreshToken: null, userId: 3, email: 'approver', roles: ['APPROVER'] }))
+const checks = {
+  runId: 7, ready: true, checks: [
+    { id: 'FOUR_EYES', label: 'A second person approves', passed: true, blocking: true, detail: 'Proposed by Maya Patel' },
+    { id: 'BUDGET', label: 'Gains within the yearly budget', passed: false, blocking: false, detail: '$60,000 of $50,000 after these trades' },
+  ],
+}
+
 afterEach(() => {
   vi.unstubAllGlobals()
   setSession(null)
@@ -24,6 +31,7 @@ afterEach(() => {
 
 it('shows before/after metrics and approves the proposal', async () => {
   const calls = mockApi({
+    '/checks': checks,
     '/approve': { runId: 7, status: 'APPROVED', sells: 1, buys: 1, tradeIds: [1, 2], cashAfter: 50 },
     '/optimizations/7': run,
   })
@@ -32,6 +40,8 @@ it('shows before/after metrics and approves the proposal', async () => {
   expect(await screen.findByText('2.13% → 1.32%')).toBeInTheDocument()
   expect(screen.getByText('-$5,806')).toBeInTheDocument()
   expect(screen.getByText('these trades lower this year’s tax')).toBeInTheDocument()
+  expect(await screen.findByText('Ready · 1 to note')).toBeInTheDocument()
+  expect(screen.getByText('$60,000 of $50,000 after these trades')).toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('button', { name: 'Approve and trade' }))
   expect(await screen.findByText(/Executed 1 sells and 1 buys/)).toBeInTheDocument()
@@ -40,7 +50,10 @@ it('shows before/after metrics and approves the proposal', async () => {
 
 it('polls a queued proposal until the worker has solved it', async () => {
   let gets = 0
-  vi.stubGlobal('fetch', vi.fn(async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/checks')) {
+      return new Response(JSON.stringify(checks), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
     gets += 1
     const body = gets < 2 ? { ...run, status: 'PENDING', proposal: null, completedAt: null } : run
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -55,7 +68,7 @@ it('polls a queued proposal until the worker has solved it', async () => {
 
 it('hides approve for the person who made the proposal (four-eyes)', async () => {
   setSession({ token: 't', refreshToken: null, userId: 1, email: 'demo', roles: ['CLIENT', 'APPROVER'] })
-  mockApi({ '/optimizations/7': run })
+  mockApi({ '/checks': checks, '/optimizations/7': run })
   renderAt('/p/1/runs/7', '/p/:pid/runs/:runId', <ProposalPage />)
 
   expect(await screen.findByText(/a different approver has to sign it off/)).toBeInTheDocument()

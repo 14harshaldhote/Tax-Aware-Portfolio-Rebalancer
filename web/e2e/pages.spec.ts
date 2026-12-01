@@ -11,7 +11,7 @@ test('the sign-in page is accessible and rejects a wrong password', async ({ pag
 })
 
 const TABS: { tab: string; shows: RegExp }[] = [
-  { tab: 'Overview', shows: /Holdings/ },
+  { tab: 'Overview', shows: /Tax savings, \d{4}[\s\S]*Holdings/ },
   { tab: 'Harvest', shows: /Restricted/ },
   { tab: 'Optimize', shows: /Propose trades/ },
   { tab: 'Taxes', shows: /./ },
@@ -63,4 +63,23 @@ test('an admin can switch clients and manage roles, with no serious accessibilit
 test('the admin page is not offered to other roles', async ({ page }) => {
   await signIn(page, 'Advisor')
   await expect(page.getByRole('link', { name: 'Users & roles' })).toHaveCount(0)
+})
+
+test('the attention list and a household page show the whole client, with no serious accessibility problems', async ({ page }) => {
+  await signIn(page, 'Advisor')
+  await page.getByRole('link', { name: 'Clients', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
+  await expect(page.getByText(/tracking error|waiting for approval|All clear/).first()).toBeVisible()
+
+  await page.getByRole('link', { name: 'Hart Family' }).click()
+  await expect(page).toHaveURL(/\/clients\/\d+$/)
+  await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Core direct index' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Tax year/ })).toBeVisible()
+  await expect(page.getByText('Loading', { exact: false })).toHaveCount(0)
+  await expectAccessible(page, 'Household')
+
+  await page.getByRole('link', { name: 'Core direct index' }).click()
+  await expect(page.getByText('Capital gains budget')).toBeVisible()
+  await expect(page.getByRole('meter', { name: 'Gains budget used' })).toBeVisible()
 })

@@ -185,6 +185,21 @@ def seed_legacy_portfolio(
     return pid
 
 
+# Yearly limits on net realised gains for the taxable accounts. IRAs get none: trades inside them aren't taxed.
+GAIN_BUDGETS = {
+    "Core direct index": 25_000,
+    "Legacy concentrated": 150_000,
+    "Trust direct index": 50_000,
+    "Founder shares": 200_000,
+    "Taxable index": 10_000,
+}
+
+
+def set_gain_budgets(conn: Connection) -> None:
+    for name, budget in GAIN_BUDGETS.items():
+        conn.execute(text("UPDATE portfolio SET gain_budget = :b WHERE name = :n"), {"b": budget, "n": name})
+
+
 def seed_extra_clients(conn: Connection, prices: pd.DataFrame, securities: pd.DataFrame) -> int:
     """The other client households' accounts. Skips owners that don't exist (a database before V9)."""
     owners = set(conn.execute(text("SELECT email FROM app_user")).scalars())
@@ -248,6 +263,7 @@ def main() -> None:
         core = seed_core_portfolio(conn, prices, securities, rng)
         legacy = seed_legacy_portfolio(conn, prices, securities)
         extras = seed_extra_clients(conn, prices, securities)
+        set_gain_budgets(conn)
         n_lots = conn.execute(text("SELECT COUNT(*) FROM tax_lot")).scalar_one()
 
     print(

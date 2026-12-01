@@ -1,7 +1,8 @@
 import { Fragment, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
+import { AttentionPanel } from '../components/Attention'
 import ClientBookChart from '../components/charts/ClientBookChart'
 import Icon from '../components/Icon'
 import { Avatar, Badge, Chip, Delta, ErrorBox, Loading, PageHeader, Panel, StatCard } from '../components/ui'
@@ -42,9 +43,12 @@ export default function ClientsPage() {
           hint={top ? `${top.name} · ${moneyCompact(top.totalValue)}` : null} />
       </div>
 
-      <Panel title="Value by client" className="mt-5">
-        <div style={{ height: Math.max(160, list.length * 56 + 40) }}><ClientBookChart clients={list} /></div>
-      </Panel>
+      <div className="mt-5 grid gap-5 xl:grid-cols-5">
+        <AttentionPanel className="xl:col-span-3" />
+        <Panel title="Value by client" className="xl:col-span-2">
+          <div style={{ height: Math.max(160, list.length * 56 + 40) }}><ClientBookChart clients={list} /></div>
+        </Panel>
+      </div>
 
       <Panel title="Client book" flush className="mt-5 overflow-hidden"
         actions={
@@ -79,14 +83,19 @@ export default function ClientsPage() {
                         <div className="flex items-center gap-3">
                           <Avatar name={c.name} />
                           <div>
-                            {/* The click reaches the row, which opens the accounts. */}
-                            <button type="button" aria-expanded={open === c.householdId} className="font-semibold text-slate-900">{c.name}</button>
+                            <Link to={`/clients/${c.householdId}`} onClick={(e) => e.stopPropagation()}
+                              className="font-semibold text-slate-900 hover:text-sky-700 hover:underline">{c.name}</Link>
                             <div className="text-xs text-slate-500">{c.contactName} · {c.contactEmail}</div>
                           </div>
                         </div>
                       </td>
                       <td className="td">{c.segment ? <Badge tone="indigo">{c.segment}</Badge> : '–'}</td>
-                      <td className="td text-slate-600">{c.accounts.length}</td>
+                      <td className="td text-slate-600">
+                        {/* The click reaches the row, which opens the accounts. */}
+                        <button type="button" aria-expanded={open === c.householdId} className="inline-flex items-center gap-1 hover:text-slate-900">
+                          {c.accounts.length} <Icon name="chevron" className="h-3.5 w-3.5" /><span className="sr-only">accounts of {c.name}</span>
+                        </button>
+                      </td>
                       <td className="td text-right font-semibold text-slate-900">{money(c.totalValue)}</td>
                       <td className="td">
                         <div className="flex items-center gap-2">

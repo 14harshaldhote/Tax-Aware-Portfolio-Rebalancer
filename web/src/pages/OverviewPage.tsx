@@ -5,6 +5,7 @@ import { useAsync } from '../api/useAsync'
 import type { Holding } from '../api/types'
 import { Badge, Chip, Delta, ErrorBox, Loading, PageHeader, Panel, Segmented, StatCard, WeightBar } from '../components/ui'
 import { AttributionCard, RebalanceCheckCard } from '../components/Analytics'
+import { TaxYearPanel } from '../components/TaxYear'
 import GainLossChart from '../components/charts/GainLossChart'
 import PerformanceChart from '../components/charts/PerformanceChart'
 import SectorChart from '../components/charts/SectorChart'
@@ -87,6 +88,8 @@ export default function OverviewPage() {
           hint={risk.data && (risk.data.trackingError > 0.015 ? <Badge tone="amber">above 1.50% target</Badge> : <Badge tone="green">within 1.50% target</Badge>)}
         />
       </div>
+
+      <div className="mt-5"><TaxYearPanel pid={pid} /></div>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
         <Panel title="Performance vs index" className="xl:col-span-2"
