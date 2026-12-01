@@ -30,3 +30,6 @@ coverage/
 *.log
 data/raw/
 test-results.xml
+.coverage
+coverage.xml
+htmlcov/

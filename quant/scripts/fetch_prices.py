@@ -36,7 +36,7 @@ def main() -> None:
                 raise ValueError("unexpected response")
             target.write_bytes(body)
             print(f"ok   {ticker}")
-        except Exception as exc:  # keep going: one bad ticker should not stop the rest
+        except Exception as exc:  # noqa: BLE001 - keep going: one bad ticker should not stop the rest
             print(f"FAIL {ticker}: {exc}")
         time.sleep(0.5)  # be polite to a free service
 

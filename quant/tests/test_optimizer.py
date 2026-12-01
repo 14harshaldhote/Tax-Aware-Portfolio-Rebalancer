@@ -3,7 +3,6 @@
 from datetime import date
 
 import numpy as np
-import pytest
 
 from app.harvest import Lot, Security, TaxSettings
 from app.optimizer import Params, Problem, optimize, transition
@@ -19,14 +18,16 @@ SECS = {
 }
 IDS = list(SECS)
 VOL = np.array([0.30, 0.30, 0.25, 0.25, 0.28, 0.28])
-CORR = np.array([
-    [1, .85, .2, .2, .3, .3],
-    [.85, 1, .2, .2, .3, .3],
-    [.2, .2, 1, .85, .2, .2],
-    [.2, .2, .85, 1, .2, .2],
-    [.3, .3, .2, .2, 1, .98],
-    [.3, .3, .2, .2, .98, 1],
-])
+CORR = np.array(
+    [
+        [1, 0.85, 0.2, 0.2, 0.3, 0.3],
+        [0.85, 1, 0.2, 0.2, 0.3, 0.3],
+        [0.2, 0.2, 1, 0.85, 0.2, 0.2],
+        [0.2, 0.2, 0.85, 1, 0.2, 0.2],
+        [0.3, 0.3, 0.2, 0.2, 1, 0.98],
+        [0.3, 0.3, 0.2, 0.2, 0.98, 1],
+    ]
+)
 COV = np.outer(VOL, VOL) * CORR
 PRICES = np.array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0])
 BENCH = np.array([0.2, 0.2, 0.15, 0.15, 0.15, 0.15])
@@ -37,11 +38,11 @@ def make(lots, cash=0.0, restricted=None, recent=None):
     return Problem(IDS, PRICES, BENCH, COV, lots, cash, SETTINGS, AS_OF, SECS, restricted or set(), recent or set())
 
 
-def gain_lot(lot_id, sid, qty, basis=50.0):      # long-term gain lot
+def gain_lot(lot_id, sid, qty, basis=50.0):  # long-term gain lot
     return Lot(lot_id, sid, date(2023, 1, 1), qty, basis)
 
 
-def loss_lot(lot_id, sid, qty, basis=130.0):     # short-term loss lot (-23%)
+def loss_lot(lot_id, sid, qty, basis=130.0):  # short-term loss lot (-23%)
     return Lot(lot_id, sid, date(2026, 1, 5), qty, basis)
 
 
@@ -59,8 +60,14 @@ def test_a_large_tax_weight_never_realises_a_net_gain():
 
 
 def test_it_harvests_losses_and_never_rebuys_the_harvested_security():
-    lots = [loss_lot(1, 1, 200), gain_lot(2, 2, 200), gain_lot(3, 3, 150), gain_lot(4, 4, 150),
-            gain_lot(5, 5, 150), gain_lot(6, 6, 150)]
+    lots = [
+        loss_lot(1, 1, 200),
+        gain_lot(2, 2, 200),
+        gain_lot(3, 3, 150),
+        gain_lot(4, 4, 150),
+        gain_lot(5, 5, 150),
+        gain_lot(6, 6, 150),
+    ]
     r = optimize(make(lots), Params(lambda_tax=1.0))
     assert r.harvested_losses < 0
     sold_at_loss = {q.security_id for q in r.sells if q.realized_gain < 0}
@@ -76,8 +83,14 @@ def test_harvesting_a_share_class_never_buys_its_twin():
 
 
 def test_loss_lots_of_recently_bought_securities_are_not_sold():
-    lots = [loss_lot(1, 1, 200), gain_lot(2, 2, 200), gain_lot(3, 3, 150), gain_lot(4, 4, 150),
-            gain_lot(5, 5, 150), gain_lot(6, 6, 150)]
+    lots = [
+        loss_lot(1, 1, 200),
+        gain_lot(2, 2, 200),
+        gain_lot(3, 3, 150),
+        gain_lot(4, 4, 150),
+        gain_lot(5, 5, 150),
+        gain_lot(6, 6, 150),
+    ]
     r = optimize(make(lots, recent={1}), Params(lambda_tax=1.0))
     assert not any(q.lot_id == 1 for q in r.sells)
 

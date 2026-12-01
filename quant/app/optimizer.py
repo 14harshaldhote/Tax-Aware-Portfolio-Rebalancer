@@ -44,23 +44,24 @@ import math
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
-import numpy as np
 import cvxpy as cp
+import numpy as np
 
 from app.harvest import Lot, Security, TaxSettings, term
 
+
 @dataclass
 class Problem:
-    security_ids: list[int]          # universe order; also the covariance order
-    prices: np.ndarray               # N
-    benchmark: np.ndarray            # N, sums to 1
-    cov: np.ndarray                  # N x N, annualised
+    security_ids: list[int]  # universe order; also the covariance order
+    prices: np.ndarray  # N
+    benchmark: np.ndarray  # N, sums to 1
+    cov: np.ndarray  # N x N, annualised
     lots: list[Lot]
     cash: float
     settings: TaxSettings
     as_of: date
     securities: dict[int, Security]
-    restricted_ids: set[int] = field(default_factory=set)      # cannot buy
+    restricted_ids: set[int] = field(default_factory=set)  # cannot buy
     recently_bought_ids: set[int] = field(default_factory=set)  # loss lots frozen (wash sale)
     portfolio_version: int | None = None  # the holdings version these lots were read at
 
@@ -71,11 +72,11 @@ class Params:
     kappa: float = 0.0005
     gain_budget: float | None = None
     min_trade: float = 50.0
-    spread_bps: float = 0.0                  # one-way trading cost per dollar, in basis points
+    spread_bps: float = 0.0  # one-way trading cost per dollar, in basis points
     whole_shares: bool = False
-    max_sector_active: float | None = None   # e.g. 0.02: each sector within 2 points of the benchmark
+    max_sector_active: float | None = None  # e.g. 0.02: each sector within 2 points of the benchmark
     excluded_ids: frozenset[int] = frozenset()
-    cash_target: float = 0.0                 # fraction of value to keep in cash after trading
+    cash_target: float = 0.0  # fraction of value to keep in cash after trading
 
 
 @dataclass
@@ -105,11 +106,11 @@ class Result:
     message: str
     tracking_error_before: float
     tracking_error_after: float
-    est_tax_cost: float          # signed: negative means the trades lower this year's tax
+    est_tax_cost: float  # signed: negative means the trades lower this year's tax
     realized_short_term: float
     realized_long_term: float
     harvested_losses: float
-    turnover: float              # (sells + buys) / V
+    turnover: float  # (sells + buys) / V
     cash_after: float
     sells: list[LotSale]
     buys: list[Buy]
@@ -135,14 +136,17 @@ class _Model:
         self.value = float(self.lot_mv.sum() + p.cash)
         self.h = np.bincount(self.lot_sec, weights=self.lot_mv, minlength=n) / self.value
         price_of_lot = p.prices[self.lot_sec]
-        self.gain_frac = np.array([(price_of_lot[j] - lot.cost_basis) / price_of_lot[j] for j, lot in enumerate(p.lots)])
+        basis = np.array([lot.cost_basis for lot in p.lots])
+        self.gain_frac = (price_of_lot - basis) / price_of_lot
         self.terms = [term(lot.acquired_on, p.as_of) for lot in p.lots]
-        self.tau = np.array([p.settings.rate_short_term if t == "ST" else p.settings.rate_long_term for t in self.terms])
+        st, lt = p.settings.rate_short_term, p.settings.rate_long_term
+        self.tau = np.array([st if t == "ST" else lt for t in self.terms])
         self.tax_per_dollar = self.tau * self.gain_frac
         self.wash_key = [p.securities[sid].wash_key for sid in p.security_ids]
         sectors = sorted({p.securities[sid].sector for sid in p.security_ids})
-        self.sector_matrix = np.array([[1.0 if p.securities[sid].sector == sec else 0.0 for sid in p.security_ids]
-                                       for sec in sectors])
+        self.sector_matrix = np.array(
+            [[1.0 if p.securities[sid].sector == sec else 0.0 for sid in p.security_ids] for sec in sectors]
+        )
         # Sigma = R R': TE^2 = ||R' a||^2, the form a conic solver expects. Tiny ridge for numerical safety.
         self.cov_root = np.linalg.cholesky(p.cov + 1e-10 * np.eye(n))
 
@@ -154,9 +158,11 @@ class _Model:
         lot_matrix = np.zeros((n, m))
         lot_matrix[self.lot_sec, np.arange(m)] = 1.0
         active = self.h - lot_matrix @ s + x - p.benchmark
-        objective = (cp.sum_squares(self.cov_root.T @ active)
-                     + params.lambda_tax * (self.tax_per_dollar @ s)
-                     + (params.kappa + params.spread_bps / 1e4) * (cp.sum(s) + cp.sum(x)))
+        objective = (
+            cp.sum_squares(self.cov_root.T @ active)
+            + params.lambda_tax * (self.tax_per_dollar @ s)
+            + (params.kappa + params.spread_bps / 1e4) * (cp.sum(s) + cp.sum(x))
+        )
         constraints = [
             s <= np.where(frozen_lot, 0.0, self.lot_mv / self.value),
             x <= np.where(no_buy, 0.0, 1.0),
@@ -199,8 +205,10 @@ def optimize(problem: Problem, params: Params) -> Result:
         if params.max_sector_active is None:
             raise RuntimeError("Optimizer failed: constraints are infeasible") from None
         r = _optimize(problem, replace(params, max_sector_active=None))
-        r.message = (f"sector limit of {params.max_sector_active:.1%} is not reachable from these holdings "
-                     f"(frozen wash-sale lots or cash); solved without it. {r.message}")
+        r.message = (
+            f"sector limit of {params.max_sector_active:.1%} is not reachable from these holdings "
+            f"(frozen wash-sale lots or cash); solved without it. {r.message}"
+        )
         r.status = "COMPLETED_WITH_WARNINGS"
         return r
 
@@ -220,8 +228,8 @@ def _optimize(problem: Problem, params: Params) -> Result:
     # Pass 1: relaxed. Decide per security: harvest it, or buy it.
     z1, _ = model.solve(params, no_buy, frozen)
     loss_sold = np.bincount(model.lot_sec, weights=np.where(is_loss, z1[:m], 0.0), minlength=n)
-    bought = z1[m:]
-    harvested_keys = {model.wash_key[i] for i in range(n) if loss_sold[i] > bought[i] and loss_sold[i] > 1e-6}
+    relaxed_buys = z1[m:]
+    harvested_keys = {model.wash_key[i] for i in range(n) if loss_sold[i] > relaxed_buys[i] and loss_sold[i] > 1e-6}
     no_buy2 = no_buy | np.array([k in harvested_keys for k in model.wash_key])
     frozen2 = frozen | (is_loss & np.array([model.wash_key[model.lot_sec[j]] not in harvested_keys for j in range(m)]))
 
@@ -245,15 +253,25 @@ def _optimize(problem: Problem, params: Params) -> Result:
         price = float(problem.prices[model.lot_sec[j]])
         shares = min(_floor4(s[j] * model.value / price), lot.open_qty)  # never round up past the lot
         if params.whole_shares and shares < lot.open_qty - 1e-9:
-            shares = float(math.floor(shares))   # whole shares, unless the sale empties the lot
+            shares = float(math.floor(shares))  # whole shares, unless the sale empties the lot
         if shares <= 0:
             continue
         gain = round((price - lot.cost_basis) * shares, 2)
         t = model.terms[j]
         st, lt = (st + gain, lt) if t == "ST" else (st, lt + gain)
         harvested += min(gain, 0.0)
-        sells.append(LotSale(lot.lot_id, lot.security_id, problem.securities[lot.security_id].ticker, shares,
-                             price, lot.cost_basis, gain, t))
+        sells.append(
+            LotSale(
+                lot.lot_id,
+                lot.security_id,
+                problem.securities[lot.security_id].ticker,
+                shares,
+                price,
+                lot.cost_basis,
+                gain,
+                t,
+            )
+        )
 
     # Buys are paid from cash plus sale proceeds; round shares down and scale so cash never goes negative.
     reserve = params.cash_target * model.value
@@ -261,7 +279,7 @@ def _optimize(problem: Problem, params: Params) -> Result:
     wanted = x * model.value
     scale = min(1.0, max(available, 0.0) / wanted.sum()) if wanted.sum() > 0 else 1.0
     bought: dict[int, float] = {}
-    for i in np.nonzero(x)[0]:
+    for i in (int(k) for k in np.nonzero(x)[0]):
         price = float(problem.prices[i])
         shares = wanted[i] * scale / price
         shares = float(math.floor(shares)) if params.whole_shares else _floor4(shares)
@@ -269,8 +287,16 @@ def _optimize(problem: Problem, params: Params) -> Result:
             bought[i] = shares
     if params.whole_shares:
         _top_up_whole_shares(bought, wanted, problem.prices, available, no_buy2)
-    buys = [Buy(sids[i], problem.securities[sids[i]].ticker, q, float(problem.prices[i]),
-                round(q * float(problem.prices[i]), 2)) for i, q in bought.items()]
+    buys = [
+        Buy(
+            sids[i],
+            problem.securities[sids[i]].ticker,
+            q,
+            float(problem.prices[i]),
+            round(q * float(problem.prices[i]), 2),
+        )
+        for i, q in bought.items()
+    ]
     tax = st * problem.settings.rate_short_term + lt * problem.settings.rate_long_term
     cash_after = available + reserve - sum(bu.shares * bu.price for bu in buys)
     traded = sum(q.shares * q.price for q in sells) + sum(bu.amount for bu in buys)
@@ -291,17 +317,21 @@ def _optimize(problem: Problem, params: Params) -> Result:
     )
 
 
-def _top_up_whole_shares(bought: dict[int, float], wanted: np.ndarray, prices: np.ndarray, available: float,
-                         no_buy: np.ndarray) -> None:
+def _top_up_whole_shares(
+    bought: dict[int, float], wanted: np.ndarray, prices: np.ndarray, available: float, no_buy: np.ndarray
+) -> None:
     """Spend the cash that rounding down freed: one share at a time of the name furthest below its target."""
     spare = available - sum(q * prices[i] for i, q in bought.items())
     for _ in range(10_000):
-        shortfall = {i: wanted[i] - bought.get(i, 0.0) * prices[i] for i in range(len(wanted))
-                     if wanted[i] > 0 and not no_buy[i] and prices[i] <= spare}
-        shortfall = {i: v for i, v in shortfall.items() if v > prices[i] / 2}   # only if it gets closer
+        shortfall = {
+            i: wanted[i] - bought.get(i, 0.0) * prices[i]
+            for i in range(len(wanted))
+            if wanted[i] > 0 and not no_buy[i] and prices[i] <= spare
+        }
+        shortfall = {i: v for i, v in shortfall.items() if v > prices[i] / 2}  # only if it gets closer
         if not shortfall:
             return
-        i = max(shortfall, key=shortfall.get)
+        i = max(shortfall, key=lambda k: shortfall[k])
         bought[i] = bought.get(i, 0.0) + 1.0
         spare -= prices[i]
 
@@ -329,22 +359,37 @@ def transition(problem: Problem, params: Params, years: int) -> list[TransitionY
     current = problem
     for k in range(1, years + 1):
         r = optimize(current, params)
-        plan.append(TransitionYear(k, current.as_of, r.tracking_error_before, r.tracking_error_after,
-                                   round(r.realized_short_term + r.realized_long_term, 2), r.est_tax_cost,
-                                   r.turnover, len(r.sells) + len(r.buys)))
+        plan.append(
+            TransitionYear(
+                k,
+                current.as_of,
+                r.tracking_error_before,
+                r.tracking_error_after,
+                round(r.realized_short_term + r.realized_long_term, 2),
+                r.est_tax_cost,
+                r.turnover,
+                len(r.sells) + len(r.buys),
+            )
+        )
         current = _apply(current, r)
     return plan
 
 
 def _apply(problem: Problem, result: Result) -> Problem:
     sold: dict[int, float] = {}
-    for q in result.sells:
-        sold[q.lot_id] = sold.get(q.lot_id, 0.0) + q.shares
+    for sale in result.sells:
+        sold[sale.lot_id] = sold.get(sale.lot_id, 0.0) + sale.shares
     lots = [replace(lot, open_qty=lot.open_qty - sold.get(lot.lot_id, 0.0)) for lot in problem.lots]
     lots = [lot for lot in lots if lot.open_qty > 1e-9]
     next_id = -1 - len(problem.lots)
     for q in result.buys:
         lots.append(Lot(next_id, q.security_id, problem.as_of, q.shares, q.price))
         next_id -= 1
-    return replace(problem, lots=lots, cash=result.cash_after, as_of=problem.as_of + timedelta(days=365),
-                   restricted_ids=set(), recently_bought_ids=set())
+    return replace(
+        problem,
+        lots=lots,
+        cash=result.cash_after,
+        as_of=problem.as_of + timedelta(days=365),
+        restricted_ids=set(),
+        recently_bought_ids=set(),
+    )

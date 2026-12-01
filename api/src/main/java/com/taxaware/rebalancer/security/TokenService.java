@@ -90,7 +90,8 @@ public class TokenService {
             throw new InvalidTokenException("Refresh token expired");
         }
         Tokens next = issue(load(((Number) row.get("user_id")).longValue()), family);
-        jdbc.update("UPDATE refresh_token SET revoked_at = now(), replaced_by = (SELECT id FROM refresh_token WHERE token_hash = ?) WHERE id = ?",
+        jdbc.update("UPDATE refresh_token SET revoked_at = now(), "
+                + "replaced_by = (SELECT id FROM refresh_token WHERE token_hash = ?) WHERE id = ?",
                 sha256(next.refreshToken()), row.get("id"));
         return next;
     }

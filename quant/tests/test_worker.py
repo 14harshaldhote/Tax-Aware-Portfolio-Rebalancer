@@ -35,6 +35,7 @@ def runs(monkeypatch):
             return Conn()
 
     monkeypatch.setattr(worker.db, "get_engine", lambda: Engine())
+
     def claim(conn, run_id, w, stale_after_s):
         # Same rule as the SQL: PENDING, or RUNNING with a stale claim (marked "RUNNING-stale" here).
         if statuses.get(run_id) in ("PENDING", "RUNNING-stale"):
@@ -74,8 +75,9 @@ def test_solves_acknowledges_and_announces(r, runs, monkeypatch):
     req, owner = seen[0]
     assert req.run_id == 7 and req.kappa is None and req.gain_budget is None
     assert owner == "w1"  # results are written only while this worker owns the run
-    assert completed(r) == [{"run_id": "7", "portfolio_id": "15", "status": "COMPLETED",
-                             "detail": "te 0.0300 -> 0.0100"}]
+    assert completed(r) == [
+        {"run_id": "7", "portfolio_id": "15", "status": "COMPLETED", "detail": "te 0.0300 -> 0.0100"}
+    ]
     assert r.xpending(events.OPTIMIZATION_REQUESTED, worker.GROUP)["pending"] == 0
 
 
@@ -110,8 +112,9 @@ def test_message_left_by_a_crashed_worker_is_reclaimed(r, runs, monkeypatch):
     request(r, 10)
     r.xreadgroup(worker.GROUP, "crashed", {events.OPTIMIZATION_REQUESTED: ">"}, count=1)  # read, never acked
     monkeypatch.setattr(worker, "CLAIM_IDLE_MS", 0)
-    monkeypatch.setattr(worker, "run_optimization",
-                        lambda req, worker=None: runs.__setitem__(req.run_id, "COMPLETED") or FakeResult())
+    monkeypatch.setattr(
+        worker, "run_optimization", lambda req, worker=None: runs.__setitem__(req.run_id, "COMPLETED") or FakeResult()
+    )
 
     assert worker.process_batch(r, "w2", block_ms=10) == 1
 
@@ -120,7 +123,7 @@ def test_message_left_by_a_crashed_worker_is_reclaimed(r, runs, monkeypatch):
 
 
 def test_infrastructure_error_leaves_the_message_pending_for_retry(r, runs, monkeypatch):
-    def db_down(conn, run_id):  # noqa: ARG001
+    def db_down(conn, run_id):
         raise ConnectionError("database down")
 
     monkeypatch.setattr(worker.repository, "claim_run", lambda conn, run_id, w, s: db_down(conn, run_id))
