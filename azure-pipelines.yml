@@ -63,7 +63,7 @@ stages:
               docker run -d --name pg -p 5432:5432 -e POSTGRES_DB=rebalancer -e POSTGRES_USER=rebalancer \
                 -e POSTGRES_PASSWORD=rebalancer postgres:16-alpine
               until docker exec pg pg_isready -U rebalancer; do sleep 1; done
-              for f in api/src/main/resources/db/migration/V*.sql; do
+              for f in $(ls api/src/main/resources/db/migration/V*.sql | sort -V); do
                 docker exec -i pg psql -U rebalancer -d rebalancer -v ON_ERROR_STOP=1 -q < "$f"
               done
             displayName: Postgres with the schema (for the claim/race tests)

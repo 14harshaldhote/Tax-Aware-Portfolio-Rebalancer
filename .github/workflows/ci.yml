@@ -51,7 +51,7 @@ jobs:
       - name: Apply the Flyway migrations (plain SQL)
         env:
           PGPASSWORD: rebalancer
-        run: for f in api/src/main/resources/db/migration/V*.sql; do psql -h localhost -U rebalancer -d rebalancer -v ON_ERROR_STOP=1 -q -f "$f"; done
+        run: for f in $(ls api/src/main/resources/db/migration/V*.sql | sort -V); do psql -h localhost -U rebalancer -d rebalancer -v ON_ERROR_STOP=1 -q -f "$f"; done
       - name: Lint (ruff) and format check
         run: ruff check . && ruff format --check .
         working-directory: quant
