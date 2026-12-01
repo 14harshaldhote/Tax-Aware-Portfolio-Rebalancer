@@ -43,7 +43,7 @@ export default function HarvestPage() {
       />
       {error && <ErrorBox message={error} />}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Tax that can be saved" value={money(d.totalTaxSaved)} valueClass="text-emerald-600" hint="excluding wash-sale blocked" />
+        <StatCard label="Tax that can be saved" value={money(d.totalTaxSaved)} valueClass="text-emerald-700" hint="excluding wash-sale blocked" />
         <StatCard label="Harvestable losses" value={signedMoney(d.totalHarvestableLoss)} valueClass="text-rose-600" />
         <StatCard label="Opportunities" value={d.opportunities.length} hint={`${blocked} blocked by the wash-sale rule`} />
       </div>
@@ -72,7 +72,7 @@ export default function HarvestPage() {
                   <div className="text-xs text-slate-500">{o.lots.map((l) => l.term).join(' ')}</div>
                 </td>
                 <td className="td text-right text-rose-600">{signedMoney(o.totalLoss)}</td>
-                <td className="td text-right font-medium text-emerald-600">{money(o.taxSaved)}</td>
+                <td className="td text-right font-medium text-emerald-700">{money(o.taxSaved)}</td>
                 <td className="td">
                   {o.washSaleBlocked ? (
                     <span title={o.washSaleReason ?? ''}><Badge tone="amber">Blocked</Badge></span>

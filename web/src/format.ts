@@ -11,5 +11,5 @@ export const shares = (v: number) => v.toLocaleString('en-US', { maximumFraction
 export const tone = (v: number, invert = false) => {
   const good = invert ? v < 0 : v > 0
   if (v === 0) return 'text-slate-600'
-  return good ? 'text-emerald-600' : 'text-rose-600'
+  return good ? 'text-emerald-700' : 'text-rose-600'
 }

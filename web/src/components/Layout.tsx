@@ -1,7 +1,8 @@
-import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { getSession, setSession } from '../api/auth'
 import { useAsync } from '../api/useAsync'
+import ErrorBoundary from './ErrorBoundary'
 
 const tabs = [
   { to: 'overview', label: 'Overview' },
@@ -16,6 +17,7 @@ const tabs = [
 export default function Layout() {
   const { pid } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { data: portfolios } = useAsync(() => api.portfolios(), [])
   const session = getSession()
 
@@ -66,7 +68,9 @@ export default function Layout() {
         </div>
       </header>
       <main className="mx-auto max-w-7xl px-6 py-8">
-        <Outlet />
+        <ErrorBoundary key={location.pathname}>
+          <Outlet />
+        </ErrorBoundary>
       </main>
     </div>
   )

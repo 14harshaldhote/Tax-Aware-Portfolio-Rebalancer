@@ -1,0 +1,8 @@
+# CRITICAL findings the Trivy image scan reports that can't be fixed on this stack yet.
+# Each entry says why it doesn't apply and expires, so it is looked at again.
+
+# spring-webmvc 6.2.x: fixed only in Spring Framework 7.0.9 (Spring Boot 4), which is a major upgrade.
+# 47884 is remote code execution through XsltView; this API has no XSLT views (JSON only).
+# 47890 is stream corruption in Server-Sent Events rendered through views; the API sends no SSE.
+CVE-2026-47884 exp:2027-03-31
+CVE-2026-47890 exp:2027-03-31
