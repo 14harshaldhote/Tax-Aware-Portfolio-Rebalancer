@@ -119,7 +119,11 @@ cd web && npx playwright install chromium && npm run e2e
   GitHub Actions. Minor and patch bumps are grouped into one PR per ecosystem, and every test
   above gates each one.
 - **Trivy** scans the three built images in CI and fails on any CRITICAL vulnerability that has a
-  fix available. Unfixed ones can't be acted on yet, so they don't block a release.
+  fix available. Unfixed ones can't be acted on yet, so they don't block a release. Its first run
+  found 8 in the API image. Tomcat and Netty are now pinned to the patched versions ahead of the
+  Spring Boot BOM. The two Spring MVC findings are fixed only in Spring 7. They cover XSLT views
+  and Server-Sent Events, and this API uses neither. They're listed in `.trivyignore` with that
+  reason and an expiry date.
 
 ## A crash in one page
 

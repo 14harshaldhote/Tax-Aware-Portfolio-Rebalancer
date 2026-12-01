@@ -113,11 +113,13 @@ jobs:
           name: playwright-report
           path: web/playwright-report/
       # Known, fixable CRITICAL vulnerabilities in the shipped images fail the build. Unfixed ones
-      # can't be acted on yet; Dependabot raises the base-image bumps when fixes land.
+      # can't be acted on yet; Dependabot raises the base-image bumps when fixes land. Accepted
+      # exceptions live in .trivyignore, each with a reason and an expiry date.
       - name: Scan the images for vulnerabilities (Trivy)
         run: |
           for image in api quant web; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/aquasecurity/trivy:0.57.1 \
-              image --quiet --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.trivyignore:/.trivyignore:ro" \
+              ghcr.io/aquasecurity/trivy:0.57.1 \
+              image --quiet --severity CRITICAL --ignore-unfixed --exit-code 1 --ignorefile /.trivyignore \
               "tax-aware-portfolio-rebalancer-$image"
           done
