@@ -59,7 +59,7 @@ class ConcurrencyTests extends IntegrationTestBase {
         jdbc.update("INSERT INTO price_daily VALUES (?, DATE '2026-01-02', 150, 150) ON CONFLICT DO NOTHING", pep);
         portfolioId = jdbc.queryForObject("""
                 INSERT INTO portfolio (owner_id, name, benchmark_id, cash)
-                SELECT u.id, 'Concurrency test', b.id, 10000 FROM app_user u, benchmark b RETURNING id
+                SELECT u.id, 'Concurrency test', b.id, 10000 FROM app_user u, benchmark b WHERE u.email = 'demo@rebalancer.local' RETURNING id
                 """, Long.class);
         koLot = jdbc.queryForObject("""
                 INSERT INTO tax_lot (portfolio_id, security_id, acquired_on, quantity, open_qty, cost_basis_per_share)

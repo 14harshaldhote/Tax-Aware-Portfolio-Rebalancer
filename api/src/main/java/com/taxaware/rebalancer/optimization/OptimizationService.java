@@ -1,5 +1,6 @@
 package com.taxaware.rebalancer.optimization;
 
+import com.taxaware.rebalancer.audit.AuditService;
 import com.taxaware.rebalancer.common.BusinessRuleException;
 import com.taxaware.rebalancer.common.ConflictException;
 import com.taxaware.rebalancer.common.NotFoundException;
@@ -15,6 +16,8 @@ import com.taxaware.rebalancer.quant.QuantDtos.Buy;
 import com.taxaware.rebalancer.quant.QuantDtos.LotSale;
 import com.taxaware.rebalancer.quant.QuantDtos.OptimizeResult;
 import com.taxaware.rebalancer.quant.QuantJson;
+import com.taxaware.rebalancer.security.CurrentUser;
+import com.taxaware.rebalancer.security.ForbiddenException;
 import com.taxaware.rebalancer.trade.TradeDtos.BuyRequest;
 import com.taxaware.rebalancer.trade.TradeReason;
 import com.taxaware.rebalancer.trade.TradeService;
@@ -52,10 +55,11 @@ public class OptimizationService {
     private final TransactionTemplate tx;
     private final StreamPublisher streams;
     private final ApplicationEventPublisher events;
+    private final AuditService audit;
 
     public OptimizationService(OptimizationRunRepository runs, PortfolioRepository portfolios, QuantJson json,
                                TradeService trades, TransactionTemplate tx, StreamPublisher streams,
-                               ApplicationEventPublisher events) {
+                               ApplicationEventPublisher events, AuditService audit) {
         this.runs = runs;
         this.portfolios = portfolios;
         this.json = json;
@@ -63,6 +67,7 @@ public class OptimizationService {
         this.tx = tx;
         this.streams = streams;
         this.events = events;
+        this.audit = audit;
     }
 
     public RunView propose(long portfolioId, ProposeRequest request) {
@@ -75,8 +80,13 @@ public class OptimizationService {
                 lambda, request.kappa(), request.gainBudget());
 
         // Commit the PENDING run first, so the worker can always find the row the message names.
-        Long runId = tx.execute(s -> runs.save(new OptimizationRun(portfolioId, kind, BigDecimal.valueOf(lambda), params))
-                .getId());
+        Long maker = CurrentUser.find().map(CurrentUser::id).orElse(null);
+        Long runId = tx.execute(s -> {
+            Long id = runs.save(new OptimizationRun(portfolioId, kind, BigDecimal.valueOf(lambda), params, maker)).getId();
+            audit.record("PROPOSED", "optimization_run", id, portfolioId,
+                    Map.of("kind", kind.name(), "lambdaTax", BigDecimal.valueOf(lambda)));
+            return id;
+        });
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("run_id", runId);
         message.put("portfolio_id", portfolioId);
@@ -125,6 +135,7 @@ public class OptimizationService {
         if (run.getStatus() != RunStatus.COMPLETED) {
             throw new BusinessRuleException("Run " + runId + " is " + run.getStatus() + "; only COMPLETED runs can be approved");
         }
+        Long checker = fourEyes(run);
         Portfolio portfolio = portfolios.findByIdForUpdate(run.getPortfolioId())
                 .orElseThrow(() -> new NotFoundException("Portfolio " + run.getPortfolioId() + " not found"));
         if (run.getBasedOnVersion() != null && !run.getBasedOnVersion().equals(portfolio.getVersion())) {
@@ -152,7 +163,10 @@ public class OptimizationService {
             tradeIds.add(result.tradeId());
             cash = result.cashAfter();
         }
-        run.markDecided(RunStatus.APPROVED);
+        run.markDecided(RunStatus.APPROVED, checker);
+        audit.record("APPROVED", "optimization_run", runId, run.getPortfolioId(), Map.of(
+                "maker", String.valueOf(run.getCreatedBy()), "trades", tradeIds.size(),
+                "basedOnVersion", String.valueOf(run.getBasedOnVersion())));
         // Announced after commit (see TradeEventsRelay): a rolled-back approval must never be announced.
         events.publishEvent(new TradesExecuted(runId, run.getPortfolioId(), sellsBySecurity.size(),
                 proposal.buys().size(), tradeIds));
@@ -167,8 +181,23 @@ public class OptimizationService {
         if (run.getStatus() != RunStatus.COMPLETED) {
             throw new BusinessRuleException("Run " + runId + " is " + run.getStatus() + "; only COMPLETED runs can be rejected");
         }
-        run.markDecided(RunStatus.REJECTED);
+        Long checker = fourEyes(run);
+        run.markDecided(RunStatus.REJECTED, checker);
+        audit.record("REJECTED", "optimization_run", runId, run.getPortfolioId(), Map.of("maker", String.valueOf(run.getCreatedBy())));
         return view(run);
+    }
+
+    /**
+     * Maker-checker: whoever asked for a proposal may not approve or reject it. Returns the checker's id.
+     * The run_four_eyes constraint in the database backs this up.
+     */
+    private static Long fourEyes(OptimizationRun run) {
+        Long checker = CurrentUser.find().map(CurrentUser::id).orElse(null);
+        if (checker != null && checker.equals(run.getCreatedBy())) {
+            throw new ForbiddenException("Four-eyes rule: you proposed run " + run.getId()
+                    + ", so someone else has to approve or reject it");
+        }
+        return checker;
     }
 
     private OptimizationRun run(long id) {
@@ -179,6 +208,7 @@ public class OptimizationService {
         OptimizeResult proposal = r.getResult() == null ? null : json.read(r.getResult(), OptimizeResult.class);
         return new RunView(r.getId(), r.getPortfolioId(), r.getKind(), r.getStatus(), r.getLambdaTax(),
                 r.getCreatedAt(), r.getCompletedAt(), r.getTrackingErrorBefore(), r.getTrackingErrorAfter(),
-                r.getEstTaxCost(), r.getEstTaxSaved(), r.getError(), proposal);
+                r.getEstTaxCost(), r.getEstTaxSaved(), r.getError(), proposal, r.getCreatedBy(), r.getDecidedBy(),
+                r.getDecidedAt());
     }
 }

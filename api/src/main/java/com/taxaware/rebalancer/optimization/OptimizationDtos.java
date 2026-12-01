@@ -29,7 +29,7 @@ public final class OptimizationDtos {
     public record RunView(Long id, Long portfolioId, RunKind kind, RunStatus status, BigDecimal lambdaTax,
                           OffsetDateTime createdAt, OffsetDateTime completedAt, BigDecimal trackingErrorBefore,
                           BigDecimal trackingErrorAfter, BigDecimal estTaxCost, BigDecimal estTaxSaved, String error,
-                          OptimizeResult proposal) {
+                          OptimizeResult proposal, Long createdBy, Long decidedBy, OffsetDateTime decidedAt) {
     }
 
     public record ApprovalResult(Long runId, RunStatus status, int sells, int buys, List<Long> tradeIds,

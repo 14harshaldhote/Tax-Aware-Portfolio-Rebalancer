@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { canApprove, getSession } from '../api/auth'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
 import type { ApprovalResult } from '../api/types'
@@ -39,6 +40,9 @@ export default function ProposalPage() {
   if (!run.data) return <Loading />
   const r = run.data
   const p = r.proposal
+  // Four-eyes: only an approver who did not make the proposal may decide it. The API enforces this too.
+  const myProposal = r.createdBy != null && r.createdBy === getSession()?.userId
+  const mayDecide = canApprove() && !myProposal
 
   return (
     <>
@@ -46,7 +50,13 @@ export default function ProposalPage() {
         title={`Proposal #${r.id}`}
         subtitle={<>λ = {r.lambdaTax} · <Badge tone={r.status === 'APPROVED' ? 'green' : r.status === 'COMPLETED' || solving ? 'indigo' : 'red'}>{r.status}</Badge></>}
         actions={
-          r.status === 'COMPLETED' && (
+          r.status === 'COMPLETED' && !mayDecide ? (
+            <p className="max-w-xs text-right text-sm text-slate-500">
+              {myProposal
+                ? 'You made this proposal, so a different approver has to sign it off (four-eyes rule).'
+                : 'Waiting for an approver to sign this off.'}
+            </p>
+          ) : r.status === 'COMPLETED' && (
             <div className="flex gap-2">
               <button className="btn-danger" onClick={() => decide('reject')} disabled={busy}>Reject</button>
               <button className="btn-primary" onClick={() => decide('approve')} disabled={busy}>

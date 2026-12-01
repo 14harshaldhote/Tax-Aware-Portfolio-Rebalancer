@@ -59,7 +59,7 @@ class BacktestServiceTest extends IntegrationTestBase {
         service.evictAll();
         portfolioId = jdbc.queryForObject("""
                 INSERT INTO portfolio (owner_id, name, benchmark_id, cash)
-                SELECT u.id, 'Backtest test', b.id, 0 FROM app_user u, benchmark b RETURNING id
+                SELECT u.id, 'Backtest test', b.id, 0 FROM app_user u, benchmark b WHERE u.email = 'demo@rebalancer.local' RETURNING id
                 """, Long.class);
         when(quant.backtest(any())).thenReturn(sample(portfolioId));
     }

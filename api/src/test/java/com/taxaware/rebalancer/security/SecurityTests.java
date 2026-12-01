@@ -70,7 +70,7 @@ class SecurityTests extends IntegrationTestBase {
         mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("demo@rebalancer.local"))
-                .andExpect(jsonPath("$.role").value("USER"));
+                .andExpect(jsonPath("$.roles[0]").value("CLIENT"));
         mvc.perform(get("/api/v1/portfolios/{id}", demoPortfolio).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
     }

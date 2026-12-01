@@ -51,6 +51,10 @@ public class Trade {
     @Column(name = "run_id")
     private Long runId;
 
+    /** Who placed it (null for system jobs). Kept with the trade for the audit trail. */
+    @Column(name = "executed_by", updatable = false)
+    private Long executedBy;
+
     @Column(name = "created_at", insertable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -67,6 +71,8 @@ public class Trade {
         this.tradeDate = tradeDate;
         this.reason = reason;
         this.runId = runId;
+        this.executedBy = com.taxaware.rebalancer.security.CurrentUser.find()
+                .map(com.taxaware.rebalancer.security.CurrentUser::id).orElse(null);
     }
 
     public Long getId() { return id; }
@@ -78,4 +84,5 @@ public class Trade {
     public LocalDate getTradeDate() { return tradeDate; }
     public TradeReason getReason() { return reason; }
     public Long getRunId() { return runId; }
+    public Long getExecutedBy() { return executedBy; }
 }

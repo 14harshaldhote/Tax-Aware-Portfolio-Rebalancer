@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
-import { setToken } from '../api/auth'
+import { getSession, setSession } from '../api/auth'
 import { useAsync } from '../api/useAsync'
 
 const tabs = [
@@ -16,6 +16,7 @@ export default function Layout() {
   const { pid } = useParams()
   const navigate = useNavigate()
   const { data: portfolios } = useAsync(() => api.portfolios(), [])
+  const session = getSession()
 
   return (
     <div className="min-h-screen">
@@ -47,10 +48,15 @@ export default function Layout() {
               </NavLink>
             ))}
           </nav>
+          <span className="ml-auto text-xs text-slate-500" title="Signed in as">
+            {session?.email} · {session?.roles.join(', ')}
+          </span>
           <button
-            className="ml-auto rounded-lg px-3 py-1.5 text-sm text-slate-500 hover:bg-slate-100"
-            onClick={() => {
-              setToken(null)
+            className="rounded-lg px-3 py-1.5 text-sm text-slate-500 hover:bg-slate-100"
+            onClick={async () => {
+              // Revoke on the server (refresh family and this access token), then forget locally.
+              try { await api.logout() } catch { /* already signed out */ }
+              setSession(null)
               navigate('/login')
             }}
           >

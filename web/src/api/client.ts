@@ -1,8 +1,9 @@
 import type {
-  ApprovalResult, Backtest, Frontier, HarvestScan, Holding, LotView, PortfolioSummary, Restriction, Run,
+  ApprovalResult, AuditEvent, Backtest, Frontier, HarvestScan, Holding, LotView, PortfolioSummary, Restriction, Run,
   TrackingError, TradeView, TransitionPlan,
 } from './types'
-import { getToken, setToken } from './auth'
+import { getSession, getToken, setSession } from './auth'
+import type { Role, Session } from './auth'
 
 /** Error carrying the API's RFC 9457 problem detail, so screens can show the real reason. */
 export class ApiError extends Error {
@@ -11,7 +12,38 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** One refresh at a time: if several calls hit 401 together, they all wait for the same refresh. */
+let refreshing: Promise<boolean> | null = null
+
+async function refreshSession(): Promise<boolean> {
+  const session = getSession()
+  if (!session?.refreshToken) return false
+  refreshing ??= (async () => {
+    try {
+      const res = await fetch('/api/v1/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: session.refreshToken }),
+      })
+      if (!res.ok) return false
+      setSession(toSession(await res.json()))
+      return true
+    } catch {
+      return false
+    } finally {
+      refreshing = null
+    }
+  })()
+  return refreshing
+}
+
+function newIdempotencyKey(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
   const token = getToken()
   const res = await fetch(`/api/v1${path}`, {
     ...init,
@@ -22,8 +54,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   })
   if (res.status === 401 && !path.startsWith('/auth/')) {
-    // Expired or missing token: drop it and go to the sign-in page.
-    setToken(null)
+    // Access tokens live 15 minutes: try the refresh token once, then repeat the call.
+    // A retried POST keeps its Idempotency-Key, so it can't run twice.
+    if (!retried && (await refreshSession())) return request<T>(path, init, true)
+    setSession(null)
     window.location.assign('/login')
     throw new ApiError(401, 'Signed out')
   }
@@ -37,22 +71,37 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(res.status, detail)
   }
+  if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }
 
+/** Every POST carries a fresh Idempotency-Key: if the network drops the reply, a retry can't trade twice. */
 const post = <T>(path: string, body?: unknown) =>
-  request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+  request<T>(path, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': newIdempotencyKey() },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+export function toSession(r: LoginResponse): Session {
+  return { token: r.token, refreshToken: r.refreshToken, userId: r.userId, email: r.email, roles: r.roles }
+}
 
 export interface LoginResponse {
   token: string
   tokenType: string
   expiresAt: string
+  refreshToken: string | null
+  refreshExpiresAt: string
+  userId: number
   email: string
-  role: string
+  roles: Role[]
 }
 
 export const api = {
   login: (email: string, password: string) => post<LoginResponse>('/auth/login', { email, password }),
+  logout: () => post<void>('/auth/logout', { refreshToken: getSession()?.refreshToken ?? null }),
+  audit: (id: number) => request<AuditEvent[]>(`/portfolios/${id}/audit`),
   portfolios: () => request<PortfolioSummary[]>('/portfolios'),
   portfolio: (id: number) => request<PortfolioSummary>(`/portfolios/${id}`),
   holdings: (id: number) => request<Holding[]>(`/portfolios/${id}/holdings`),

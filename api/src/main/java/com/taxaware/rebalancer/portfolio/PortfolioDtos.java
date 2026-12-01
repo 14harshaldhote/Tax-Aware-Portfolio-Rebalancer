@@ -12,7 +12,7 @@ public final class PortfolioDtos {
     public record PortfolioSummary(Long id, String name, LotMethod lotMethod, LocalDate asOf, BigDecimal cash,
                                    BigDecimal marketValue, BigDecimal totalValue, BigDecimal costBasis,
                                    BigDecimal unrealizedGain, int openLots, BigDecimal taxRateShortTerm,
-                                   BigDecimal taxRateLongTerm, BigDecimal harvestThreshold) {
+                                   BigDecimal taxRateLongTerm, BigDecimal harvestThreshold, String accountNumber) {
     }
 
     /**
