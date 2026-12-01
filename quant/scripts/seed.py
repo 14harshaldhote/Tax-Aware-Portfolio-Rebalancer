@@ -68,8 +68,9 @@ def insert_prices(conn: Connection, prices: pd.DataFrame, securities: pd.DataFra
     return len(rows)
 
 
-def _insert_lot(conn: Connection, portfolio_id: int, security_id: int, day: date, qty: float, price: float,
-                reason: str) -> None:
+def _insert_lot(
+    conn: Connection, portfolio_id: int, security_id: int, day: date, qty: float, price: float, reason: str
+) -> None:
     conn.execute(
         text(
             "INSERT INTO tax_lot (portfolio_id, security_id, acquired_on, quantity, open_qty, cost_basis_per_share) "
@@ -97,8 +98,9 @@ def create_portfolio(conn: Connection, name: str, cash: float) -> int:
     ).scalar_one()
 
 
-def seed_core_portfolio(conn: Connection, prices: pd.DataFrame, securities: pd.DataFrame,
-                        rng: np.random.Generator) -> int:
+def seed_core_portfolio(
+    conn: Connection, prices: pd.DataFrame, securities: pd.DataFrame, rng: np.random.Generator
+) -> int:
     """A $1M direct-indexed portfolio bought in three tranches, so lots differ in basis and holding period.
 
     Tranche 1 (50%) on the first day, tranche 2 (30%) at a random date in the first two years,
@@ -107,8 +109,10 @@ def seed_core_portfolio(conn: Connection, prices: pd.DataFrame, securities: pd.D
     """
     pid = create_portfolio(conn, "Core direct index", cash=5_000.0)
     weights = pd.read_sql(
-        text("SELECT security_id, weight FROM benchmark_weight bw JOIN benchmark b ON b.id = bw.benchmark_id "
-             "WHERE b.code = 'LC50'"),
+        text(
+            "SELECT security_id, weight FROM benchmark_weight bw JOIN benchmark b ON b.id = bw.benchmark_id "
+            "WHERE b.code = 'LC50'"
+        ),
         conn,
     )
     weight = dict(zip(weights["security_id"], weights["weight"].astype(float)))
@@ -162,8 +166,15 @@ def main() -> None:
             print(f"price_daily already has {existing} rows; nothing to do (use --force to reload).")
             return
         if args.force:
-            for table in ["lot_closure", "trade", "restricted_security", "optimization_run", "tax_lot",
-                          "portfolio", "price_daily"]:
+            for table in [
+                "lot_closure",
+                "trade",
+                "restricted_security",
+                "optimization_run",
+                "tax_lot",
+                "portfolio",
+                "price_daily",
+            ]:
                 conn.execute(text(f"DELETE FROM {table}"))
 
         securities = load_securities(conn)
@@ -175,8 +186,10 @@ def main() -> None:
             end = args.end or last_business_day(date.today() - timedelta(days=1))
             start = end - timedelta(days=365 * YEARS_OF_HISTORY)
             # pandas reads SQL NULL as NaN, which is truthy: convert to None so only real groups count.
-            infos = [SecurityInfo(r.ticker, r.sector, r.wash_sale_group if isinstance(r.wash_sale_group, str) else None)
-                     for r in securities.itertuples()]
+            infos = [
+                SecurityInfo(r.ticker, r.sector, r.wash_sale_group if isinstance(r.wash_sale_group, str) else None)
+                for r in securities.itertuples()
+            ]
             prices = generate_prices(infos, start, end)
 
         n_prices = insert_prices(conn, prices, securities)
@@ -185,12 +198,21 @@ def main() -> None:
         legacy = seed_legacy_portfolio(conn, prices, securities)
         n_lots = conn.execute(text("SELECT COUNT(*) FROM tax_lot")).scalar_one()
 
-    print(f"Loaded {n_prices} prices for {len(securities)} securities, {prices['price_date'].min()} to "
-          f"{prices['price_date'].max()}.")
+    print(
+        f"Loaded {n_prices} prices for {len(securities)} securities, {prices['price_date'].min()} to "
+        f"{prices['price_date'].max()}."
+    )
     print(f"Created portfolios {core} (Core direct index) and {legacy} (Legacy concentrated) with {n_lots} lots.")
     # Tell the API that prices changed so it drops cached backtests. Best effort: the cache TTL covers a miss.
-    events.publish_quietly(events.PRICES_LOADED, {"rows": n_prices, "first_date": prices["price_date"].min(),
-                                                  "last_date": prices["price_date"].max(), "source": "seed"})
+    events.publish_quietly(
+        events.PRICES_LOADED,
+        {
+            "rows": n_prices,
+            "first_date": prices["price_date"].min(),
+            "last_date": prices["price_date"].max(),
+            "source": "seed",
+        },
+    )
 
 
 if __name__ == "__main__":

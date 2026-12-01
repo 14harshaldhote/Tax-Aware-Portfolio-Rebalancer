@@ -207,6 +207,28 @@ cd quant && pytest
 cd web && npm test        # Vitest + React Testing Library
 ```
 
+### Code quality
+
+CI fails a pull request on any of these, and each runs locally with one command:
+
+| | Lint and style | Bugs and types | Coverage floor (today) |
+| --- | --- | --- | --- |
+| API | Checkstyle: imports, braces, naming, equals/hashCode (`checkstyle.xml`) | SpotBugs at max effort: null dereferences, leaks, bad format strings (`spotbugs-exclude.xml` explains each exclusion) | JaCoCo: 85% lines, 70% branches (88%, 72%) |
+| Quant | ruff lint (pyflakes, bugbear, pyupgrade, import order) and `ruff format` | mypy on `app/` | pytest-cov: 80% (83%) |
+| Web | ESLint with typescript-eslint and the React hooks rules | `tsc` strict | Vitest v8: 50% lines, 70% branches (55%, 75%) |
+
+```bash
+cd api && mvn verify                                    # tests + Checkstyle + SpotBugs + JaCoCo
+cd quant && ruff check . && ruff format --check . && mypy && pytest --cov
+cd web && npm run lint && npm run coverage
+```
+
+Floors sit just under the current numbers so coverage can only go up. Generated code (Spring AOT
+bean definitions, CGLIB proxies) is excluded from both SpotBugs and JaCoCo. `pre-commit install`
+runs the ruff and ESLint checks before each commit; `.editorconfig` keeps whitespace the same in
+every editor. Turning the tools on found and fixed three possible null unboxings (SpotBugs) and a
+dict annotated with the wrong key type in the backtest (mypy).
+
 ## Data
 
 * **Universe:** 50 large US stocks across 9 sectors. The benchmark "Large Cap 50" is
@@ -234,3 +256,4 @@ cd web && npm test        # Vitest + React Testing Library
 | | `feature/banking-controls` | Roles in the JWT, maker-checker, hash-chained audit trail, idempotency keys, refresh and revocation, encrypted account number |
 | | `feature/tax-logic` | Wash-sale basis adjustment across households, holding-period tacking, ST/LT netting with the $3,000 offset and carryforward, corporate actions |
 | | `feature/quant-upgrades` | Trading costs, whole shares, sector limits, exclusions, cash reserve, Ledoit-Wolf and factor risk models, survivorship-free backtest with reconstitution and delistings, threshold trigger, Brinson attribution, charitable giving |
+| | `feature/code-quality` | Checkstyle, SpotBugs and JaCoCo floors; ruff, mypy and pytest-cov; ESLint and Vitest coverage; pre-commit and .editorconfig |

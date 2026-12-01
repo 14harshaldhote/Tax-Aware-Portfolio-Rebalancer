@@ -35,13 +35,17 @@ stages:
               jdkArchitectureOption: x64
               jdkSourceOption: PreInstalled
           - script: mvn -B -f api/pom.xml verify
-            displayName: mvn verify
+            displayName: mvn verify (tests, Checkstyle, SpotBugs, JaCoCo coverage floor)
           - task: PublishTestResults@2
             condition: succeededOrFailed()
             inputs:
               testResultsFormat: JUnit
               testResultsFiles: api/target/surefire-reports/TEST-*.xml
               testRunTitle: api
+          - task: PublishCodeCoverageResults@2
+            condition: succeededOrFailed()
+            inputs:
+              summaryFileLocation: api/target/site/jacoco/jacoco.xml
 
       - job: quant
         displayName: Quant engine (pytest)
@@ -65,8 +69,12 @@ stages:
             displayName: Postgres with the schema (for the claim/race tests)
           - script: |
               pip install -r quant/requirements-dev.txt
-              cd quant && pytest -q --junitxml=test-results.xml
-            displayName: pytest
+              cd quant
+              ruff check .
+              ruff format --check .
+              mypy
+              pytest -q --junitxml=test-results.xml --cov --cov-report=xml
+            displayName: ruff, mypy, pytest with coverage floor
           - task: PublishTestResults@2
             condition: succeededOrFailed()
             inputs:
@@ -87,9 +95,10 @@ stages:
           - script: |
               cd web
               npm ci
-              npx vitest run --reporter=default --reporter=junit --outputFile.junit=test-results.xml
+              npm run lint
+              npx vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=test-results.xml
               npm run build
-            displayName: npm test and build
+            displayName: ESLint, tests with coverage floor, build
           - task: PublishTestResults@2
             condition: succeededOrFailed()
             inputs:

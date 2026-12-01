@@ -49,7 +49,7 @@ def ledoit_wolf(returns: pd.DataFrame) -> tuple[pd.DataFrame, float]:
     mu = np.trace(sample) / n
     target = mu * np.eye(n)
     gamma = float(np.sum((sample - target) ** 2))
-    pi = float(np.sum((x ** 2).T @ (x ** 2)) / t - np.sum(sample ** 2))
+    pi = float(np.sum((x**2).T @ (x**2)) / t - np.sum(sample**2))
     delta = 0.0 if gamma == 0 else min(1.0, max(0.0, pi / gamma / t))
     shrunk = delta * target + (1 - delta) * sample
     return pd.DataFrame(shrunk * TRADING_DAYS, index=returns.columns, columns=returns.columns), delta
@@ -69,7 +69,7 @@ def factor_covariance(returns: pd.DataFrame, factors: int = 5) -> pd.DataFrame:
     sample = np.cov(x.to_numpy(), rowvar=False)
     values, vectors = np.linalg.eigh(sample)
     order = np.argsort(values)[::-1][:factors]
-    loadings = vectors[:, order] * np.sqrt(values[order])        # B with F = I
+    loadings = vectors[:, order] * np.sqrt(values[order])  # B with F = I
     common = loadings @ loadings.T
     specific = np.clip(np.diag(sample) - np.diag(common), 1e-10, None)
     return pd.DataFrame((common + np.diag(specific)) * TRADING_DAYS, index=returns.columns, columns=returns.columns)

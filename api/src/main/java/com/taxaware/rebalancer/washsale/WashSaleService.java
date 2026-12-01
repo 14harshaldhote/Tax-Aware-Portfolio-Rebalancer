@@ -17,6 +17,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -189,13 +190,14 @@ public class WashSaleService {
         closure.disallow(shares, disallowed);
         if (!target.getPortfolioId().equals(closure.getTrade().getPortfolioId())) {
             // The replacement sits in a sibling account: its proposals were solved on the old basis.
-            em.lock(em.find(Portfolio.class, target.getPortfolioId()), LockModeType.PESSIMISTIC_FORCE_INCREMENT);
+            Portfolio sibling = Objects.requireNonNull(em.find(Portfolio.class, target.getPortfolioId()));
+            em.lock(sibling, LockModeType.PESSIMISTIC_FORCE_INCREMENT);
         }
         lots.flush();
-        Long id = jdbc.queryForObject("""
+        Long id = Objects.requireNonNull(jdbc.queryForObject("""
                 INSERT INTO wash_sale_event (household_id, loss_closure_id, replacement_lot_id, shares, disallowed_loss, permanent)
                 VALUES (?, ?, ?, ?, ?, ?) RETURNING id
-                """, Long.class, household.id(), closure.getId(), target.getId(), shares, disallowed, permanent);
+                """, Long.class, household.id(), closure.getId(), target.getId(), shares, disallowed, permanent));
         log.info("Wash sale: closure {} x {} shares washed by lot {} (portfolio {}), {} disallowed{}", closure.getId(),
                 shares, target.getId(), target.getPortfolioId(), disallowed, permanent ? " permanently (IRA)" : "");
         return id;

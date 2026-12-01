@@ -240,7 +240,8 @@ class TaxLogicTests extends IntegrationTestBase {
         mvc.perform(post("/api/v1/admin/corporate-actions").with(demoUser())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
-        mvc.perform(post("/api/v1/admin/corporate-actions").with(asUser(jdbc.queryForObject("SELECT id FROM app_user WHERE email = 'admin@rebalancer.local'", Long.class), Role.ADMIN))
+        long admin = jdbc.queryForObject("SELECT id FROM app_user WHERE email = 'admin@rebalancer.local'", Long.class);
+        mvc.perform(post("/api/v1/admin/corporate-actions").with(asUser(admin, Role.ADMIN))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.kind").value("SPLIT"));

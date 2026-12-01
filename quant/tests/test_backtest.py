@@ -57,8 +57,13 @@ def test_tax_aware_never_rebuys_within_30_days_of_a_loss_sale():
     loss_sales = [t for t in r.tax_aware.trade_log if t.side == "SELL" and t.realized_gain < 0]
     assert loss_sales, "scenario should produce harvesting"
     for sale in loss_sales:
-        rebuys = [t for t in r.tax_aware.trade_log if t.side == "BUY" and t.security_id == sale.security_id
-                  and sale.on <= t.on <= sale.on + timedelta(days=WASH_SALE_DAYS)]
+        rebuys = [
+            t
+            for t in r.tax_aware.trade_log
+            if t.side == "BUY"
+            and t.security_id == sale.security_id
+            and sale.on <= t.on <= sale.on + timedelta(days=WASH_SALE_DAYS)
+        ]
         assert not rebuys, f"wash sale: bought {sale.security_id} again on {rebuys[0].on} after a loss on {sale.on}"
 
 
@@ -101,9 +106,14 @@ def test_runs_on_the_synthetic_market():
 def test_delisted_name_is_sold_on_its_last_day_and_leaves_the_index():
     prices = _paths({1: 0.0005, 2: 0.0005, 3: -0.004, 4: 0.0005})
     last = prices.index[200]
-    prices.loc[prices.index > last, 3] = np.nan            # it stops trading
-    r = run(prices, BENCH, SECS, SETTINGS, Config(initial_value=100_000, rebalance_every=21, lookback=60,
-                                                  delisted={3: last}))
+    prices.loc[prices.index > last, 3] = np.nan  # it stops trading
+    r = run(
+        prices,
+        BENCH,
+        SECS,
+        SETTINGS,
+        Config(initial_value=100_000, rebalance_every=21, lookback=60, delisted={3: last}),
+    )
     assert r.delistings == 1
     for book in (r.naive, r.tax_aware):
         forced = [t for t in book.trade_log if t.security_id == 3 and t.on == last and t.side == "SELL"]
@@ -117,8 +127,13 @@ def test_survivors_only_backtest_overstates_returns():
     prices = _paths({1: 0.0005, 2: 0.0005, 3: -0.004, 4: 0.0005})
     last = prices.index[200]
     prices.loc[prices.index > last, 3] = np.nan
-    honest = run(prices, BENCH, SECS, SETTINGS, Config(initial_value=100_000, rebalance_every=21, lookback=60,
-                                                       delisted={3: last}))
+    honest = run(
+        prices,
+        BENCH,
+        SECS,
+        SETTINGS,
+        Config(initial_value=100_000, rebalance_every=21, lookback=60, delisted={3: last}),
+    )
     survivors = BENCH.drop(3) / BENCH.drop(3).sum()
     biased = run(prices.drop(columns=[3]), survivors, SECS, SETTINGS, CONFIG)
     assert biased.benchmark_return > honest.benchmark_return
@@ -128,11 +143,16 @@ def test_survivors_only_backtest_overstates_returns():
 def test_reconstitution_adds_a_new_member():
     prices = _paths({1: 0.0005, 2: 0.0005, 3: 0.0, 4: 0.0005, 5: 0.0008})
     joins = prices.index[150]
-    prices.loc[prices.index < prices.index[100], 5] = np.nan   # lists on day 100
+    prices.loc[prices.index < prices.index[100], 5] = np.nan  # lists on day 100
     secs = {**SECS, 5: Security(5, "EEE", "Health")}
     new = pd.Series({1: 0.2, 2: 0.2, 3: 0.2, 4: 0.2, 5: 0.2})
-    r = run(prices, BENCH, secs, SETTINGS, Config(initial_value=100_000, rebalance_every=21, lookback=60,
-                                                  constituents=[(joins, new)]))
+    r = run(
+        prices,
+        BENCH,
+        secs,
+        SETTINGS,
+        Config(initial_value=100_000, rebalance_every=21, lookback=60, constituents=[(joins, new)]),
+    )
     assert r.reconstitutions == 1
     for book in (r.naive, r.tax_aware):
         buys = [t for t in book.trade_log if t.security_id == 5 and t.side == "BUY"]
@@ -143,15 +163,23 @@ def test_threshold_trigger_trades_less_often_than_the_calendar():
     # A quiet market: weights barely move, so a threshold policy finds little worth doing.
     prices = _paths({1: 0.0008, 2: 0.0008, 3: 0.0008, 4: 0.0008}, vol=0.004)
     cal = run(prices, BENCH, SECS, SETTINGS, Config(initial_value=100_000, rebalance_every=5, lookback=60))
-    thr = run(prices, BENCH, SECS, SETTINGS, Config(initial_value=100_000, rebalance_every=5, lookback=60,
-                                                    trigger="threshold", drift_limit=0.02, te_limit=0.01))
+    thr = run(
+        prices,
+        BENCH,
+        SECS,
+        SETTINGS,
+        Config(
+            initial_value=100_000, rebalance_every=5, lookback=60, trigger="threshold", drift_limit=0.02, te_limit=0.01
+        ),
+    )
     assert thr.tax_aware.rebalances < cal.tax_aware.rebalances
     assert thr.naive.rebalances == cal.naive.rebalances
 
 
 def test_spread_costs_are_charged():
     prices = _paths({1: 0.0015, 2: 0.0012, 3: -0.0012, 4: -0.0010})
-    r = run(prices, BENCH, SECS, SETTINGS, Config(initial_value=100_000, rebalance_every=21, lookback=60,
-                                                  spread_bps=10))
+    r = run(
+        prices, BENCH, SECS, SETTINGS, Config(initial_value=100_000, rebalance_every=21, lookback=60, spread_bps=10)
+    )
     for book in (r.naive, r.tax_aware):
         assert book.trading_costs > 0

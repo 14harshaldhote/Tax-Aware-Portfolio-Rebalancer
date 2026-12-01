@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -93,12 +94,12 @@ public class OptimizationService {
 
         // Commit the PENDING run first, so the worker can always find the row the message names.
         Long maker = CurrentUser.find().map(CurrentUser::id).orElse(null);
-        Long runId = tx.execute(s -> {
+        long runId = Objects.requireNonNull(tx.execute(s -> {
             Long id = runs.save(new OptimizationRun(portfolioId, kind, BigDecimal.valueOf(lambda), params, maker)).getId();
             audit.record("PROPOSED", "optimization_run", id, portfolioId,
                     Map.of("kind", kind.name(), "lambdaTax", BigDecimal.valueOf(lambda)));
             return id;
-        });
+        }));
         Map<String, Object> message = new LinkedHashMap<>();
         message.put("run_id", runId);
         message.put("portfolio_id", portfolioId);

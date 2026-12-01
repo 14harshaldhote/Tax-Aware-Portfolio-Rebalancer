@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Patterns that misfire on Spring and records; each one is explained. -->
+<FindBugsFilter>
+    <!-- Spring injects beans through constructors and keeps the references: storing them is the point. -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+    <!-- Records and JPA entities hand out their lists and dates; they are DTOs, not encapsulated state. -->
+    <Match>
+        <Bug pattern="EI_EXPOSE_REP"/>
+    </Match>
+    <!-- Code Spring generates at build time (AOT bean definitions, CGLIB proxies) and Spring's own classes. -->
+    <Match>
+        <Class name="~.*(__|\$\$SpringCGLIB\$\$).*"/>
+    </Match>
+    <Match>
+        <Package name="~org\.springframework\..*"/>
+    </Match>
+    <!-- Throwing from a constructor of a Spring bean just fails startup; finalizer attacks don't apply. -->
+    <Match>
+        <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+    </Match>
+</FindBugsFilter>

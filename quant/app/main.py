@@ -118,7 +118,8 @@ def price_summary() -> PriceSummary:
             text("SELECT COUNT(DISTINCT security_id), COUNT(*), MIN(price_date), MAX(price_date) FROM price_daily")
         ).one()
     return PriceSummary(
-        securities=row[0], rows=row[1],
+        securities=row[0],
+        rows=row[1],
         first_date=row[2].isoformat() if row[2] else None,
         last_date=row[3].isoformat() if row[3] else None,
     )
@@ -139,7 +140,8 @@ def tracking_error(req: TrackingErrorRequest) -> TrackingErrorResponse:
             weights = pd.Series(req.weights, dtype=float)
         else:
             weights = repository.current_weights(
-                repository.open_lots(conn, req.portfolio_id), repository.prices_on(conn, as_of), info.cash)
+                repository.open_lots(conn, req.portfolio_id), repository.prices_on(conn, as_of), info.cash
+            )
     return TrackingErrorResponse(
         portfolio_id=req.portfolio_id,
         as_of=as_of,
@@ -192,8 +194,10 @@ def correlated(security_id: int, top: int = 5) -> list[CorrelatedOut]:
     if security_id not in corr.index:
         raise HTTPException(status_code=404, detail=f"Security {security_id} not found")
     row = corr.loc[security_id].drop(security_id).sort_values(ascending=False).head(top)
-    return [CorrelatedOut(security_id=int(k), ticker=secs[k].ticker, sector=secs[k].sector,
-                          correlation=round(float(v), 4)) for k, v in row.items()]
+    return [
+        CorrelatedOut(security_id=int(k), ticker=secs[k].ticker, sector=secs[k].sector, correlation=round(float(v), 4))
+        for k, v in row.items()
+    ]
 
 
 # ---------------------------------------------------------------- optimisation
@@ -205,15 +209,21 @@ class OptimizeRequest(PortfolioRequest):
     lambda_tax: float = Field(0.05, ge=0, description="Weight on tax cost versus tracking error squared")
     kappa: float | None = Field(None, ge=0, description="Turnover penalty per unit traded (default 0.0005)")
     gain_budget: float | None = Field(None, description="Cap on net realised gains in dollars")
-    spread_bps: float = Field(5.0, ge=0, le=500, description="One-way trading cost: half the bid-ask spread "
-                              "plus fees, in basis points of each dollar traded")
+    spread_bps: float = Field(
+        5.0,
+        ge=0,
+        le=500,
+        description="One-way trading cost: half the bid-ask spread plus fees, in basis points of each dollar traded",
+    )
     whole_shares: bool = Field(False, description="Round every trade to whole shares")
-    max_sector_active: float | None = Field(None, gt=0, le=1, description="Each sector within this many "
-                                            "points of its benchmark weight, e.g. 0.02")
+    max_sector_active: float | None = Field(
+        None, gt=0, le=1, description="Each sector within this many points of its benchmark weight, e.g. 0.02"
+    )
     cash_target: float = Field(0.0, ge=0, le=0.5, description="Share of the account to keep in cash")
     risk_model: str = Field("ledoit_wolf", pattern="^(sample|ledoit_wolf|factor)$")
-    excluded_ids: list[int] = Field(default_factory=list, description="Extra names to avoid, on top of the "
-                                    "portfolio's saved exclusions")
+    excluded_ids: list[int] = Field(
+        default_factory=list, description="Extra names to avoid, on top of the portfolio's saved exclusions"
+    )
     run_id: int | None = Field(None, description="If set, the result is saved to optimization_run")
 
 
@@ -333,14 +343,22 @@ def run_optimization(req: OptimizeRequest, worker: str | None = None) -> Optimiz
             with engine.begin() as conn:
                 repository.mark_run(conn, req.run_id, "FAILED", str(message)[:2000], owner=worker)
         raise
-    response = OptimizeResponse(portfolio_id=req.portfolio_id, as_of=prob.as_of, lambda_tax=req.lambda_tax,
-                                **asdict(result))
+    response = OptimizeResponse(
+        portfolio_id=req.portfolio_id, as_of=prob.as_of, lambda_tax=req.lambda_tax, **asdict(result)
+    )
     if req.run_id is not None:
         with engine.begin() as conn:
-            saved = repository.save_run_result(conn, req.run_id, response.model_dump_json(),
-                                               result.tracking_error_before, result.tracking_error_after,
-                                               result.est_tax_cost, -min(result.est_tax_cost, 0.0),
-                                               based_on_version=prob.portfolio_version, owner=worker)
+            saved = repository.save_run_result(
+                conn,
+                req.run_id,
+                response.model_dump_json(),
+                result.tracking_error_before,
+                result.tracking_error_after,
+                result.est_tax_cost,
+                -min(result.est_tax_cost, 0.0),
+                based_on_version=prob.portfolio_version,
+                owner=worker,
+            )
         if not saved:
             raise RunNotOwned(req.run_id)
     return response
@@ -376,11 +394,18 @@ def frontier(req: FrontierRequest) -> FrontierResponse:
     for lam in req.lambdas or DEFAULT_LAMBDAS:
         r = optimizer.optimize(prob, optimizer.Params(lambda_tax=lam))
         te_now = r.tracking_error_before
-        points.append(FrontierPoint(lambda_tax=lam, tracking_error=r.tracking_error_after,
-                                    est_tax_cost=r.est_tax_cost, harvested_losses=r.harvested_losses,
-                                    turnover=r.turnover))
-    return FrontierResponse(portfolio_id=req.portfolio_id, as_of=prob.as_of, tracking_error_now=te_now or 0.0,
-                            points=points)
+        points.append(
+            FrontierPoint(
+                lambda_tax=lam,
+                tracking_error=r.tracking_error_after,
+                est_tax_cost=r.est_tax_cost,
+                harvested_losses=r.harvested_losses,
+                turnover=r.turnover,
+            )
+        )
+    return FrontierResponse(
+        portfolio_id=req.portfolio_id, as_of=prob.as_of, tracking_error_now=te_now or 0.0, points=points
+    )
 
 
 @app.post("/transition", response_model=TransitionResponse)
@@ -388,8 +413,9 @@ def transition(req: TransitionRequest) -> TransitionResponse:
     """Plan a move into the index over several years, realising at most the budget in net gains each year."""
     with db.snapshot() as conn:
         prob = _build(conn, req)
-    plan = optimizer.transition(prob, optimizer.Params(lambda_tax=req.lambda_tax, gain_budget=req.annual_gain_budget),
-                                req.years)
+    plan = optimizer.transition(
+        prob, optimizer.Params(lambda_tax=req.lambda_tax, gain_budget=req.annual_gain_budget), req.years
+    )
     return TransitionResponse(
         portfolio_id=req.portfolio_id,
         annual_gain_budget=req.annual_gain_budget,
@@ -404,9 +430,12 @@ class BacktestRequest(BaseModel):
     rebalance_days: int = Field(21, ge=5, le=252, description="Trading days between rebalances")
     lambda_tax: float = Field(1.0, ge=0, le=10)
     spread_bps: float = Field(5.0, ge=0, le=500)
-    trigger: str = Field("calendar", pattern="^(calendar|threshold)$",
-                         description="threshold: the tax-aware book trades only when drift, tracking error, "
-                                     "idle cash or a harvestable loss is worth fixing")
+    trigger: str = Field(
+        "calendar",
+        pattern="^(calendar|threshold)$",
+        description="threshold: the tax-aware book trades only when drift, tracking error, "
+        "idle cash or a harvestable loss is worth fixing",
+    )
 
 
 class TaxYearOut(BaseModel):
@@ -478,27 +507,45 @@ def run_backtest(req: BacktestRequest) -> BacktestResponse:
     # Point in time: start from the oldest weight set, switch on each later as_of, and sell names on
     # their delisting day, so companies that left the index still count (no survivorship bias).
     bench = schedule[0][1]
-    config = backtest.Config(initial_value=req.initial_value, rebalance_every=req.rebalance_days,
-                             lambda_tax=req.lambda_tax, spread_bps=req.spread_bps, trigger=req.trigger,
-                             constituents=schedule[1:],
-                             delisted={k: v for k, v in delisted.items() if k in members})
+    config = backtest.Config(
+        initial_value=req.initial_value,
+        rebalance_every=req.rebalance_days,
+        lambda_tax=req.lambda_tax,
+        spread_bps=req.spread_bps,
+        trigger=req.trigger,
+        constituents=schedule[1:],
+        delisted={k: v for k, v in delisted.items() if k in members},
+    )
     try:
         r = backtest.run(prices, bench, secs, info.settings, config)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    series = [BacktestPoint(date=d, naive=n, tax_aware=t)
-              for k, (d, n, t) in enumerate(zip(r.dates, r.naive.values, r.tax_aware.values))
-              if k % 5 == 0 or k == len(r.dates) - 1]
+    series = [
+        BacktestPoint(date=d, naive=n, tax_aware=t)
+        for k, (d, n, t) in enumerate(zip(r.dates, r.naive.values, r.tax_aware.values))
+        if k % 5 == 0 or k == len(r.dates) - 1
+    ]
 
     def strategy(s: backtest.StrategyResult) -> StrategyOut:
         return StrategyOut(**{k: v for k, v in asdict(s).items() if k not in ("values", "trade_log")})
 
     return BacktestResponse(
-        portfolio_id=req.portfolio_id, start=r.start, end=r.end, years=r.years, rebalances=r.rebalances,
-        lambda_tax=req.lambda_tax, benchmark_return=r.benchmark_return,
-        naive=strategy(r.naive), tax_aware=strategy(r.tax_aware), pretax_difference=r.pretax_difference,
-        tax_alpha=r.tax_alpha, tax_alpha_liquidated=r.tax_alpha_liquidated, reconstitutions=r.reconstitutions,
-        delistings=r.delistings, trigger=req.trigger, assumption=backtest.ASSUMPTION,
+        portfolio_id=req.portfolio_id,
+        start=r.start,
+        end=r.end,
+        years=r.years,
+        rebalances=r.rebalances,
+        lambda_tax=req.lambda_tax,
+        benchmark_return=r.benchmark_return,
+        naive=strategy(r.naive),
+        tax_aware=strategy(r.tax_aware),
+        pretax_difference=r.pretax_difference,
+        tax_alpha=r.tax_alpha,
+        tax_alpha_liquidated=r.tax_alpha_liquidated,
+        reconstitutions=r.reconstitutions,
+        delistings=r.delistings,
+        trigger=req.trigger,
+        assumption=backtest.ASSUMPTION,
         series=series,
     )
 
@@ -531,7 +578,8 @@ def rebalance_check(req: RebalanceCheckRequest) -> RebalanceCheckResponse:
     with db.snapshot() as conn:
         prob = _build(conn, req)
         excluded = repository.exclusions(conn, req.portfolio_id)
-        recent = set(repository.recent_buys(conn, req.portfolio_id, prob.as_of - timedelta(days=harvest.WASH_SALE_DAYS)))
+        since = prob.as_of - timedelta(days=harvest.WASH_SALE_DAYS)
+        recent = set(repository.recent_buys(conn, req.portfolio_id, since))
     ids = prob.security_ids
     prices = dict(zip(ids, prob.prices))
     held = pd.Series(0.0, index=ids)
@@ -543,9 +591,20 @@ def rebalance_check(req: RebalanceCheckRequest) -> RebalanceCheckResponse:
     cov = pd.DataFrame(prob.cov, index=ids, columns=ids)
     keys = {prob.securities[s].wash_key for s in recent | prob.restricted_ids if s in prob.securities}
     harvestable = [lot for lot in prob.lots if prob.securities[lot.security_id].wash_key not in keys]
-    c = analytics.rebalance_check(held / total, bench, cov, harvestable, prices, prob.cash / total,
-                                  prob.securities, prob.settings, req.te_limit, req.drift_limit, req.loss_floor,
-                                  req.cash_limit)
+    c = analytics.rebalance_check(
+        held / total,
+        bench,
+        cov,
+        harvestable,
+        prices,
+        prob.cash / total,
+        prob.securities,
+        prob.settings,
+        req.te_limit,
+        req.drift_limit,
+        req.loss_floor,
+        req.cash_limit,
+    )
     return RebalanceCheckResponse(portfolio_id=req.portfolio_id, as_of=prob.as_of, **asdict(c))
 
 
@@ -601,11 +660,15 @@ def attribution(req: AttributionRequest) -> AttributionResponse:
     returns = pd.Series({s: adj1[s] / adj0[s] - 1 for s in ids if s in adj0 and s in adj1})
     a = analytics.brinson(weights, bench, returns, secs, req.start, end)
     return AttributionResponse(
-        portfolio_id=req.portfolio_id, start=a.start, end=a.end, portfolio_return=a.portfolio_return,
-        benchmark_return=a.benchmark_return, active_return=a.active_return,
+        portfolio_id=req.portfolio_id,
+        start=a.start,
+        end=a.end,
+        portfolio_return=a.portfolio_return,
+        benchmark_return=a.benchmark_return,
+        active_return=a.active_return,
         sectors=[SectorAttributionOut(**asdict(x)) for x in a.sectors],
         assumption="Stock holdings at the start of the period (today's lots with later trades undone), held "
-                   "to the end; cash left out; today's benchmark weights.",
+        "to the end; cash left out; today's benchmark weights.",
     )
 
 
@@ -643,8 +706,20 @@ def charity(req: CharityRequest) -> CharityResponse:
             as_of = req.as_of or repository.latest_price_date(conn)
         except repository.NotFound as e:
             raise _not_found(e) from e
-        plan = analytics.charity_plan(repository.open_lots(conn, req.portfolio_id), repository.prices_on(conn, as_of),
-                                      repository.securities(conn), info.settings, req.amount, as_of)
-    return CharityResponse(portfolio_id=req.portfolio_id, as_of=as_of, target=plan.target,
-                           donated_value=plan.donated_value, tax_avoided=plan.tax_avoided,
-                           lots=[DonationLotOut(**asdict(x)) for x in plan.lots], note=plan.note)
+        plan = analytics.charity_plan(
+            repository.open_lots(conn, req.portfolio_id),
+            repository.prices_on(conn, as_of),
+            repository.securities(conn),
+            info.settings,
+            req.amount,
+            as_of,
+        )
+    return CharityResponse(
+        portfolio_id=req.portfolio_id,
+        as_of=as_of,
+        target=plan.target,
+        donated_value=plan.donated_value,
+        tax_avoided=plan.tax_avoided,
+        lots=[DonationLotOut(**asdict(x)) for x in plan.lots],
+        note=plan.note,
+    )

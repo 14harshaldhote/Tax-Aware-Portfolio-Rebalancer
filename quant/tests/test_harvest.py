@@ -16,13 +16,16 @@ SECURITIES = {
     6: Security(6, "META", "Communication Services"),
 }
 CORR = pd.DataFrame(
-    [[1, .90, .80, .1, .1, .1],
-     [.90, 1, .85, .1, .1, .1],
-     [.80, .85, 1, .1, .1, .1],
-     [.1, .1, .1, 1, .99, .6],
-     [.1, .1, .1, .99, 1, .6],
-     [.1, .1, .1, .6, .6, 1]],
-    index=list(SECURITIES), columns=list(SECURITIES),
+    [
+        [1, 0.90, 0.80, 0.1, 0.1, 0.1],
+        [0.90, 1, 0.85, 0.1, 0.1, 0.1],
+        [0.80, 0.85, 1, 0.1, 0.1, 0.1],
+        [0.1, 0.1, 0.1, 1, 0.99, 0.6],
+        [0.1, 0.1, 0.1, 0.99, 1, 0.6],
+        [0.1, 0.1, 0.1, 0.6, 0.6, 1],
+    ],
+    index=list(SECURITIES),
+    columns=list(SECURITIES),
 )
 PRICES = {1: 90.0, 2: 150.0, 3: 100.0, 4: 80.0, 5: 80.0, 6: 500.0}
 
@@ -45,8 +48,10 @@ def test_long_term_loss_uses_the_long_term_rate():
 
 
 def test_losses_below_the_threshold_and_gains_are_ignored():
-    lots = [Lot(10, 1, date(2025, 1, 5), 100, 92.0),   # -2.2%: below 5% threshold
-            Lot(11, 6, date(2025, 1, 5), 10, 400.0)]   # a gain
+    lots = [
+        Lot(10, 1, date(2025, 1, 5), 100, 92.0),  # -2.2%: below 5% threshold
+        Lot(11, 6, date(2025, 1, 5), 10, 400.0),
+    ]  # a gain
     assert run(lots) == []
 
 
@@ -82,8 +87,10 @@ def test_purchase_more_than_30_days_ago_does_not_block():
 
 
 def test_opportunities_sorted_by_tax_saved():
-    lots = [Lot(10, 1, date(2026, 1, 5), 100, 100.0),   # -1000 short-term: saves 370
-            Lot(11, 6, date(2026, 1, 5), 20, 600.0)]    # -2000 short-term: saves 740
+    lots = [
+        Lot(10, 1, date(2026, 1, 5), 100, 100.0),  # -1000 short-term: saves 370
+        Lot(11, 6, date(2026, 1, 5), 20, 600.0),
+    ]  # -2000 short-term: saves 740
     assert [o.ticker for o in run(lots)] == ["META", "XOM"]
 
 

@@ -52,27 +52,29 @@ from app import analytics, risk
 from app.harvest import WASH_SALE_DAYS, Lot, Security, TaxSettings, term
 from app.optimizer import Params, Problem, optimize
 
-ASSUMPTION = ("Tax settled yearly from outside the account at the portfolio's rates (net losses offset "
-              "gains held elsewhere); trading cost = spread_bps one way; fractional shares; point-in-time "
-              "index members with delisted names sold on their last day; fixed weights between reconstitutions.")
+ASSUMPTION = (
+    "Tax settled yearly from outside the account at the portfolio's rates (net losses offset "
+    "gains held elsewhere); trading cost = spread_bps one way; fractional shares; point-in-time "
+    "index members with delisted names sold on their last day; fixed weights between reconstitutions."
+)
 
 
 @dataclass
 class Config:
     initial_value: float = 1_000_000.0
-    rebalance_every: int = 21          # trading days, about monthly
+    rebalance_every: int = 21  # trading days, about monthly
     lookback: int = risk.TRADING_DAYS  # days of history for the covariance
     lambda_tax: float = 1.0
     min_trade: float = 50.0
     spread_bps: float = 0.0
     constituents: list[tuple[date, pd.Series]] = field(default_factory=list)  # index reconstitutions
-    delisted: dict[int, date] = field(default_factory=dict)                   # security -> last trading day
-    trigger: str = "calendar"          # or "threshold" for the tax-aware book
-    drift_limit: float = 0.02          # threshold trigger: drift of one name from the last rebalance's weights
-    te_limit: float = 0.01             # ... and tracking error against those weights
-    loss_floor_pct: float = 0.002      # harvestable loss worth acting on, as a share of the account
+    delisted: dict[int, date] = field(default_factory=dict)  # security -> last trading day
+    trigger: str = "calendar"  # or "threshold" for the tax-aware book
+    drift_limit: float = 0.02  # threshold trigger: drift of one name from the last rebalance's weights
+    te_limit: float = 0.01  # ... and tracking error against those weights
+    loss_floor_pct: float = 0.002  # harvestable loss worth acting on, as a share of the account
     cash_limit: float = 0.02
-    min_gap: int = 5                   # days between threshold rebalances
+    min_gap: int = 5  # days between threshold rebalances
 
 
 @dataclass
@@ -80,14 +82,14 @@ class TaxYear:
     year: int
     realized_short_term: float
     realized_long_term: float
-    tax: float                          # signed: negative is a refund
+    tax: float  # signed: negative is a refund
 
 
 @dataclass(frozen=True)
 class TradeRecord:
     on: date
     security_id: int
-    side: str                           # BUY or SELL
+    side: str  # BUY or SELL
     shares: float
     realized_gain: float = 0.0
 
@@ -95,19 +97,19 @@ class TradeRecord:
 @dataclass
 class StrategyResult:
     name: str
-    final_value: float                  # pre-tax market value plus cash
-    taxes_paid: float                   # sum of yearly tax, signed
-    after_tax_value: float              # final value - taxes paid
-    liquidation_tax: float              # tax if every lot were sold on the last day
+    final_value: float  # pre-tax market value plus cash
+    taxes_paid: float  # sum of yearly tax, signed
+    after_tax_value: float  # final value - taxes paid
+    liquidation_tax: float  # tax if every lot were sold on the last day
     after_tax_liquidated: float
-    total_return: float                 # pre-tax
-    tracking_error: float               # realised, annualised, from daily returns vs the benchmark
-    turnover: float                     # total traded / average value
+    total_return: float  # pre-tax
+    tracking_error: float  # realised, annualised, from daily returns vs the benchmark
+    turnover: float  # total traded / average value
     trades: int
-    harvested_losses: float             # sum of realised losses (negative)
+    harvested_losses: float  # sum of realised losses (negative)
     trading_costs: float
     rebalances: int
-    delisting_gain: float               # gain or loss realised by forced sales of delisted names
+    delisting_gain: float  # gain or loss realised by forced sales of delisted names
     years: list[TaxYear]
     values: list[float] = field(repr=False, default_factory=list)
     trade_log: list[TradeRecord] = field(repr=False, default_factory=list)
@@ -122,9 +124,9 @@ class Result:
     benchmark_return: float
     naive: StrategyResult
     tax_aware: StrategyResult
-    pretax_difference: float            # (pre-tax aware - pre-tax naive) / initial / years: not tax skill
-    tax_alpha: float                    # (taxes naive - taxes aware) / initial / years
-    tax_alpha_liquidated: float         # same, including the tax on selling everything at the end
+    pretax_difference: float  # (pre-tax aware - pre-tax naive) / initial / years: not tax skill
+    tax_alpha: float  # (taxes naive - taxes aware) / initial / years
+    tax_alpha_liquidated: float  # same, including the tax on selling everything at the end
     dates: list[date]
     reconstitutions: int = 0
     delistings: int = 0
@@ -133,20 +135,21 @@ class Result:
 @dataclass
 class _Book:
     """One strategy's account while the simulation runs."""
+
     lots: list[Lot]
     cash: float
     next_lot_id: int = -1
-    restricted_until: dict[int, date] = field(default_factory=dict)   # wash key -> last day buys are blocked
+    restricted_until: dict[str, date] = field(default_factory=dict)  # wash key -> last day buys are blocked
     st: float = 0.0
     lt: float = 0.0
     harvested: float = 0.0
     traded: float = 0.0
     trades: int = 0
     costs: float = 0.0
-    spread: float = 0.0                 # one-way cost per dollar
+    spread: float = 0.0  # one-way cost per dollar
     rebalances: int = 0
     delisting_gain: float = 0.0
-    anchor: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))   # weights after the last rebalance
+    anchor: pd.Series = field(default_factory=lambda: pd.Series(dtype=float))  # weights after the last rebalance
     years: list[TaxYear] = field(default_factory=list)
     log: list[TradeRecord] = field(default_factory=list)
 
@@ -194,8 +197,13 @@ class _Book:
         self.st = self.lt = 0.0
 
 
-def run(prices: pd.DataFrame, benchmark: pd.Series, securities: dict[int, Security], settings: TaxSettings,
-        config: Config | None = None) -> Result:
+def run(
+    prices: pd.DataFrame,
+    benchmark: pd.Series,
+    securities: dict[int, Security],
+    settings: TaxSettings,
+    config: Config | None = None,
+) -> Result:
     """Simulate both strategies over `prices` (dates x security ids, adjusted closes).
 
     benchmark holds the weights on the first day; config.constituents can change them later.
@@ -206,13 +214,13 @@ def run(prices: pd.DataFrame, benchmark: pd.Series, securities: dict[int, Securi
     universe = sorted(set(benchmark.index).union(*(set(w.index) for _, w in schedule)))
     prices = prices.reindex(columns=universe).sort_index()
     first_members = list(benchmark.index)
-    prices = prices[prices[first_members].notna().all(axis=1).cummax()]   # from the day all first members trade
+    prices = prices[prices[first_members].notna().all(axis=1).cummax()]  # from the day all first members trade
     if len(prices) <= config.lookback + config.rebalance_every:
-        raise ValueError(f"Need more than {config.lookback + config.rebalance_every} days of prices, "
-                         f"have {len(prices)}")
+        raise ValueError(
+            f"Need more than {config.lookback + config.rebalance_every} days of prices, have {len(prices)}"
+        )
     dates = [d if isinstance(d, date) else d.date() for d in prices.index]
-    listed = prices.notna().to_numpy()
-    filled = prices.ffill()                       # a delisted name keeps its last price (the cash-out)
+    filled = prices.ffill()  # a delisted name keeps its last price (the cash-out)
     matrix = filled.to_numpy()
     simple = (filled / filled.shift(1) - 1).where(prices.notna() & prices.shift(1).notna())
     returns = _fill_unlisted(np.log1p(simple))
@@ -240,8 +248,8 @@ def run(prices: pd.DataFrame, benchmark: pd.Series, securities: dict[int, Securi
         _buy_benchmark(book, universe, bench, p0, start)
         book.anchor = _weights(book, universe, p0)
 
-    values = {name: [] for name in books}
-    bench_daily = []
+    values: dict[str, list[float]] = {name: [] for name in books}
+    bench_daily: list[float] = []
     cov_cache: tuple[int, pd.DataFrame] | None = None
     last_aware = start_i
     reconstitutions = delistings = 0
@@ -250,7 +258,7 @@ def run(prices: pd.DataFrame, benchmark: pd.Series, securities: dict[int, Securi
     def cov_for(i: int, ids: list[int]) -> pd.DataFrame:
         nonlocal cov_cache
         if cov_cache is None or cov_cache[0] != i or list(cov_cache[1].index) != ids:
-            window = returns.iloc[i - config.lookback:i][ids]
+            window = returns.iloc[i - config.lookback : i][ids]
             cov_cache = (i, risk.covariance(window).fillna(0.0))
         return cov_cache[1]
 
@@ -263,7 +271,7 @@ def run(prices: pd.DataFrame, benchmark: pd.Series, securities: dict[int, Securi
                 for book in books.values():
                     book.close_year(dates[i - 1].year, settings)
         for sid in [s for s, last in config.delisted.items() if s in col and last <= today and s not in gone]:
-            gone.add(sid)                          # first day on or after its last trading day
+            gone.add(sid)  # first day on or after its last trading day
             delistings += 1
             for book in books.values():
                 _liquidate(book, sid, px[sid], today)
@@ -273,22 +281,37 @@ def run(prices: pd.DataFrame, benchmark: pd.Series, securities: dict[int, Securi
             reconstitutions += 1
         bench = new_bench
         due = i > start_i and (i - start_i) % config.rebalance_every == 0
-        active = [sid for sid in universe if bench[col[sid]] > 0
-                  or any(lot.security_id == sid for lot in books["tax_aware"].lots)]
+        active = [
+            sid
+            for sid in universe
+            if bench[col[sid]] > 0 or any(lot.security_id == sid for lot in books["tax_aware"].lots)
+        ]
         if due or changed:
             books["naive"].rebalances += 1
             _rebalance_naive(books["naive"], universe, bench, px, today, config)
         aware_now = due or changed
         if config.trigger == "threshold" and i > start_i:
-            aware_now = changed or (i - last_aware >= config.min_gap
-                                    and _threshold_hit(books["tax_aware"], active, px, today, cov_for(i, active),
-                                                       securities, settings, config))
+            aware_now = changed or (
+                i - last_aware >= config.min_gap
+                and _threshold_hit(
+                    books["tax_aware"], active, px, today, cov_for(i, active), securities, settings, config
+                )
+            )
         if aware_now:
             last_aware = i
             books["tax_aware"].rebalances += 1
             b = np.array([bench[col[s]] for s in active])
-            _rebalance_tax_aware(books["tax_aware"], active, b / b.sum(), px, cov_for(i, active).to_numpy(),
-                                 today, securities, settings, config)
+            _rebalance_tax_aware(
+                books["tax_aware"],
+                active,
+                b / b.sum(),
+                px,
+                cov_for(i, active).to_numpy(),
+                today,
+                securities,
+                settings,
+                config,
+            )
             books["tax_aware"].anchor = _weights(books["tax_aware"], active, px)
         for name, book in books.items():
             values[name].append(book.value(px))
@@ -297,23 +320,30 @@ def run(prices: pd.DataFrame, benchmark: pd.Series, securities: dict[int, Securi
 
     span = dates[start_i:]
     years = max((span[-1] - span[0]).days / 365.25, 1e-9)
-    bench_daily = np.array(bench_daily)
+    bench_arr = np.array(bench_daily)
     last_px = dict(zip(universe, matrix[-1]))
-    results = {name: _summarise(name, book, values[name], bench_daily, last_px, span[-1], settings,
-                                config.initial_value)
-               for name, book in books.items()}
+    results = {
+        name: _summarise(name, book, values[name], bench_arr, last_px, span[-1], settings, config.initial_value)
+        for name, book in books.items()
+    }
     naive, aware = results["naive"], results["tax_aware"]
     saved = naive.taxes_paid - aware.taxes_paid
     saved_liq = saved + naive.liquidation_tax - aware.liquidation_tax
     per_year = config.initial_value * years
     return Result(
-        start=span[0], end=span[-1], years=round(years, 3), rebalances=naive.rebalances,
-        benchmark_return=round(float(np.prod(1 + bench_daily) - 1), 6),
-        naive=naive, tax_aware=aware,
+        start=span[0],
+        end=span[-1],
+        years=round(years, 3),
+        rebalances=naive.rebalances,
+        benchmark_return=round(float(np.prod(1 + bench_arr) - 1), 6),
+        naive=naive,
+        tax_aware=aware,
         pretax_difference=round((aware.final_value - naive.final_value) / per_year, 6),
         tax_alpha=round(saved / per_year, 6),
         tax_alpha_liquidated=round(saved_liq / per_year, 6),
-        dates=span, reconstitutions=reconstitutions, delistings=delistings,
+        dates=span,
+        reconstitutions=reconstitutions,
+        delistings=delistings,
     )
 
 
@@ -343,8 +373,16 @@ def _weights(book: _Book, ids: list[int], px: dict[int, float]) -> pd.Series:
     return held / book.value(px)
 
 
-def _threshold_hit(book: _Book, active: list[int], px: dict[int, float], on: date, cov: pd.DataFrame,
-                   securities: dict[int, Security], settings: TaxSettings, config: Config) -> bool:
+def _threshold_hit(
+    book: _Book,
+    active: list[int],
+    px: dict[int, float],
+    on: date,
+    cov: pd.DataFrame,
+    securities: dict[int, Security],
+    settings: TaxSettings,
+    config: Config,
+) -> bool:
     """Has anything changed enough since the last rebalance to be worth another look?
 
     Drift and tracking error are measured against the weights the optimizer chose last time, not the
@@ -358,9 +396,20 @@ def _threshold_hit(book: _Book, active: list[int], px: dict[int, float], on: dat
     window_start = on - timedelta(days=WASH_SALE_DAYS)
     frozen = {securities[lot.security_id].wash_key for lot in book.lots if lot.acquired_on >= window_start}
     harvestable = [lot for lot in book.lots if securities[lot.security_id].wash_key not in frozen]
-    check = analytics.rebalance_check(weights, target, cov, harvestable, px, book.cash / total, securities, settings,
-                                      te_limit=config.te_limit, drift_limit=config.drift_limit,
-                                      loss_floor=config.loss_floor_pct * total, cash_limit=config.cash_limit)
+    check = analytics.rebalance_check(
+        weights,
+        target,
+        cov,
+        harvestable,
+        px,
+        book.cash / total,
+        securities,
+        settings,
+        te_limit=config.te_limit,
+        drift_limit=config.drift_limit,
+        loss_floor=config.loss_floor_pct * total,
+        cash_limit=config.cash_limit,
+    )
     return check.should_rebalance
 
 
@@ -374,8 +423,9 @@ def _buy_benchmark(book: _Book, universe: list[int], bench: np.ndarray, px: dict
         book.cash -= shares * px[sid]
 
 
-def _rebalance_naive(book: _Book, universe: list[int], bench: np.ndarray, px: dict[int, float], on: date,
-                     config: Config) -> None:
+def _rebalance_naive(
+    book: _Book, universe: list[int], bench: np.ndarray, px: dict[int, float], on: date, config: Config
+) -> None:
     """Back to benchmark weights: sell the excess oldest-first, then buy the shortfall with the cash."""
     total = book.value(px)
     held: dict[int, float] = {}
@@ -386,8 +436,10 @@ def _rebalance_naive(book: _Book, universe: list[int], bench: np.ndarray, px: di
         if excess <= config.min_trade:
             continue
         to_sell = excess / px[sid]
-        for idx, lot in sorted(((k, l) for k, l in enumerate(book.lots) if l.security_id == sid),
-                               key=lambda kl: (kl[1].acquired_on, -kl[1].lot_id)):
+        for idx, lot in sorted(
+            ((k, x) for k, x in enumerate(book.lots) if x.security_id == sid),
+            key=lambda kl: (kl[1].acquired_on, -kl[1].lot_id),
+        ):
             if to_sell <= 1e-12:
                 break
             shares = min(lot.open_qty, to_sell)
@@ -404,9 +456,17 @@ def _rebalance_naive(book: _Book, universe: list[int], bench: np.ndarray, px: di
         book.bought(sid, on, amount * scale / px[sid], px[sid])
 
 
-def _rebalance_tax_aware(book: _Book, universe: list[int], bench: np.ndarray, px: dict[int, float],
-                         cov: np.ndarray, on: date, securities: dict[int, Security], settings: TaxSettings,
-                         config: Config) -> None:
+def _rebalance_tax_aware(
+    book: _Book,
+    universe: list[int],
+    bench: np.ndarray,
+    px: dict[int, float],
+    cov: np.ndarray,
+    on: date,
+    securities: dict[int, Security],
+    settings: TaxSettings,
+    config: Config,
+) -> None:
     window_start = on - timedelta(days=WASH_SALE_DAYS)
     blocked_keys = {k for k, until in book.restricted_until.items() if until >= on}
     problem = Problem(
@@ -422,8 +482,9 @@ def _rebalance_tax_aware(book: _Book, universe: list[int], bench: np.ndarray, px
         restricted_ids={s for s in universe if securities[s].wash_key in blocked_keys},
         recently_bought_ids={lot.security_id for lot in book.lots if lot.acquired_on >= window_start},
     )
-    result = optimize(problem, Params(lambda_tax=config.lambda_tax, min_trade=config.min_trade,
-                                      spread_bps=config.spread_bps))
+    result = optimize(
+        problem, Params(lambda_tax=config.lambda_tax, min_trade=config.min_trade, spread_bps=config.spread_bps)
+    )
     by_id = {lot.lot_id: k for k, lot in enumerate(book.lots)}
     for sale in result.sells:
         gain = book.sell(by_id[sale.lot_id], sale.shares, sale.price, on)
@@ -435,8 +496,16 @@ def _rebalance_tax_aware(book: _Book, universe: list[int], bench: np.ndarray, px
         book.bought(buy.security_id, on, buy.shares, buy.price)
 
 
-def _summarise(name: str, book: _Book, values: list[float], bench_daily: np.ndarray, px: dict[int, float],
-               last_day: date, settings: TaxSettings, initial: float) -> StrategyResult:
+def _summarise(
+    name: str,
+    book: _Book,
+    values: list[float],
+    bench_daily: np.ndarray,
+    px: dict[int, float],
+    last_day: date,
+    settings: TaxSettings,
+    initial: float,
+) -> StrategyResult:
     v = np.array(values)
     port_daily = v[1:] / v[:-1] - 1
     active = port_daily - bench_daily[: len(port_daily)]

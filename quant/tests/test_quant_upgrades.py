@@ -1,7 +1,5 @@
 """Trading costs, whole shares, sector and ESG limits, cash target, and the new risk models."""
 
-from datetime import date
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -61,7 +59,7 @@ def test_excluded_names_are_never_bought():
 
 
 def test_sector_limit_keeps_each_sector_near_the_benchmark():
-    lots = [gain_lot(1, 1, 300), gain_lot(2, 2, 300)]     # 60% Tech vs 40% in the benchmark
+    lots = [gain_lot(1, 1, 300), gain_lot(2, 2, 300)]  # 60% Tech vs 40% in the benchmark
     cash = 40_000
     r = optimize(make(lots, cash=cash), Params(lambda_tax=5.0, max_sector_active=0.03))
     bench_sector = {}
@@ -103,7 +101,7 @@ def test_factor_model_is_positive_definite_and_close_to_sample():
     f = risk.factor_covariance(r, factors=2).to_numpy()
     sample = r.cov().to_numpy() * risk.TRADING_DAYS
     assert np.all(np.linalg.eigvalsh(f) > 0)
-    assert np.allclose(np.diag(f), np.diag(sample), rtol=1e-6)      # specific risk tops up each variance
+    assert np.allclose(np.diag(f), np.diag(sample), rtol=1e-6)  # specific risk tops up each variance
     assert np.abs(f - sample).max() < 0.25 * np.abs(sample).max()
 
 
