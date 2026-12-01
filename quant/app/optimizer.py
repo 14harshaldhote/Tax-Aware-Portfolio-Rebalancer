@@ -279,7 +279,7 @@ def _optimize(problem: Problem, params: Params) -> Result:
     wanted = x * model.value
     scale = min(1.0, max(available, 0.0) / wanted.sum()) if wanted.sum() > 0 else 1.0
     bought: dict[int, float] = {}
-    for i in np.nonzero(x)[0]:
+    for i in (int(k) for k in np.nonzero(x)[0]):
         price = float(problem.prices[i])
         shares = wanted[i] * scale / price
         shares = float(math.floor(shares)) if params.whole_shares else _floor4(shares)
