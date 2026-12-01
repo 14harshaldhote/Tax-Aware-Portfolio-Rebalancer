@@ -227,8 +227,15 @@ cd web && npm install && npm run dev               # http://localhost:5173, prox
 cd api && mvn test        # JUnit 5 + Testcontainers (needs Docker)
 cd quant && pytest
 cd web && npm test        # Vitest + React Testing Library
+cd web && npm run e2e     # Playwright + axe against a running, seeded stack
+cd api && mvn -Pmutation test-compile pitest:mutationCoverage   # mutation testing on the tax and lot code
 k6 run loadtest/propose-and-read.js   # load test against a running stack (see the script header)
 ```
+
+Beyond example tests there are property-based tests (jqwik, Hypothesis) on lot selection, loss
+netting, rounding, the optimizer's hard rules and the trading calendar. A contract test keeps the
+Spring DTOs and the engine's committed OpenAPI schema in step. End-to-end tests drive the
+maker-checker flow in a real browser with WCAG checks. See [docs/testing.md](docs/testing.md).
 
 ### Code quality
 
@@ -282,3 +289,4 @@ dict annotated with the wrong key type in the backtest (mypy).
 | | `feature/code-quality` | Checkstyle, SpotBugs and JaCoCo floors; ruff, mypy and pytest-cov; ESLint and Vitest coverage; pre-commit and .editorconfig |
 | | `feature/scale` | Transactional outbox, dead-letter streams, circuit breaker and retry, nightly review batch with ShedLock, API v2 paging, partitioned prices, read-replica routing, market-data checks, Prometheus, Grafana and tracing |
 | | `feature/interview-prep` | Interview prep notes, deployment, backups and recovery (RPO/RTO, blue-green, expand/contract migrations); backtest numbers refreshed |
+| | `feature/testing-depth` | Property-based tests (jqwik, Hypothesis), mutation testing (PIT), API-engine contract tests, Playwright end-to-end and axe accessibility tests, React error boundary, Dependabot and Trivy image scan |

@@ -162,6 +162,13 @@
             <artifactId>postgresql</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Property-based tests: generate thousands of inputs and check rules that must always hold -->
+        <dependency>
+            <groupId>net.jqwik</groupId>
+            <artifactId>jqwik</artifactId>
+            <version>1.9.3</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -288,4 +295,55 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Mutation testing (PIT): makes small changes to the tax and lot code (flip a <, drop a
+             negate, return zero) and checks that some test fails for each one. A surviving mutant is
+             a line the tests run but don't really check. Run: mvn -Pmutation test-compile pitest:mutationCoverage -->
+        <profile>
+            <id>mutation</id>
+            <dependencies>
+                <!-- The PIT JUnit 5 plugin uses the project's own launcher (version from the Boot BOM) -->
+                <dependency>
+                    <groupId>org.junit.platform</groupId>
+                    <artifactId>junit-platform-launcher</artifactId>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-maven</artifactId>
+                        <version>1.17.4</version>
+                        <dependencies>
+                            <dependency>
+                                <groupId>org.pitest</groupId>
+                                <artifactId>pitest-junit5-plugin</artifactId>
+                                <version>1.2.2</version>
+                            </dependency>
+                        </dependencies>
+                        <configuration>
+                            <targetClasses>
+                                <param>com.taxaware.rebalancer.tax.CapitalLossNetting*</param>
+                                <param>com.taxaware.rebalancer.lot.*LotSelector*</param>
+                                <param>com.taxaware.rebalancer.lot.TaxTerm</param>
+                                <param>com.taxaware.rebalancer.common.Money</param>
+                            </targetClasses>
+                            <targetTests>
+                                <param>com.taxaware.rebalancer.tax.*Test</param>
+                                <param>com.taxaware.rebalancer.lot.*Test</param>
+                                <param>com.taxaware.rebalancer.common.*Test</param>
+                            </targetTests>
+                            <outputFormats>
+                                <param>HTML</param>
+                                <param>XML</param>
+                            </outputFormats>
+                            <timestampedReports>false</timestampedReports>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

@@ -25,10 +25,10 @@ export function RebalanceCheckCard({ pid }: { pid: number }) {
             )}
           </ul>
           <dl className="mt-4 grid grid-cols-2 gap-2 text-xs text-slate-500">
-            <div>Tracking error <span className="font-medium text-slate-700">{pct(c.trackingError)}</span></div>
-            <div>Largest drift <span className="font-medium text-slate-700">{c.maxDriftTicker ?? '–'} {pct(c.maxDrift)}</span></div>
-            <div>Harvestable <span className="font-medium text-slate-700">{money(-c.harvestableLoss)}</span></div>
-            <div>Cash <span className="font-medium text-slate-700">{pct(c.cashWeight, 1)}</span></div>
+            <div><dt className="inline">Tracking error</dt> <dd className="inline font-medium text-slate-700">{pct(c.trackingError)}</dd></div>
+            <div><dt className="inline">Largest drift</dt> <dd className="inline font-medium text-slate-700">{c.maxDriftTicker ?? '–'} {pct(c.maxDrift)}</dd></div>
+            <div><dt className="inline">Harvestable</dt> <dd className="inline font-medium text-slate-700">{money(-c.harvestableLoss)}</dd></div>
+            <div><dt className="inline">Cash</dt> <dd className="inline font-medium text-slate-700">{pct(c.cashWeight, 1)}</dd></div>
           </dl>
         </>
       )}

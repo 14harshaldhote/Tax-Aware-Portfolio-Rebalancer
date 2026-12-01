@@ -33,3 +33,6 @@ test-results.xml
 .coverage
 coverage.xml
 htmlcov/
+.hypothesis/
+web/test-results/
+web/playwright-report/

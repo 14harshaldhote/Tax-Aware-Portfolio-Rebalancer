@@ -184,6 +184,20 @@ up threads waiting for timeouts. `QuantResilience`.
 - **Typing and tests?** mypy on `app/`, ruff, and pytest with an 80% coverage floor. The worker is
   tested against fakeredis.
 
+### Testing
+
+- **How do you know the tax code is right, not just covered?** Two ways beyond example tests.
+  - Property tests state rules and try a thousand inputs. For example, loss netting never creates
+    or loses a dollar, and HIFO never realises more gain than FIFO.
+  - Mutation testing (PIT) breaks the code on purpose and checks a test fails: 28 of 36 mutants
+    killed. The 8 survivors are equivalent, `< 0` vs `<= 0` at exactly zero, where both give the
+    same answer.
+- **Two services in two languages: how do they stay in step?** The engine's OpenAPI schema is
+  committed. A Python test fails if it drifts, and a Java test checks every DTO field against it.
+  So a renamed field fails CI instead of becoming a silent null.
+- **End to end?** Playwright runs the maker-checker flow on the real stack, and axe checks WCAG AA.
+  Its first run found two real accessibility bugs. See [testing.md](testing.md).
+
 ### Banking controls
 
 - **Maker-checker:** whoever proposed a run can't approve it. Enforced in the service *and* by a
@@ -207,7 +221,7 @@ up threads waiting for timeouts. `QuantResilience`.
 | Tracking error, naive vs tax-aware | 0.25% vs 2.43% | Same backtest |
 | Solve time | about 0.1 s for 154 lots | Measured on the seeded "Core direct index" book |
 | API start-up | about 3.5 s (from 6 s) | Spring AOT + CDS, measured |
-| Tests | 99 Java, 97 Python, 13 web | `mvn verify`, `pytest`, `vitest` |
+| Tests | 120 Java, 103 Python, 16 web unit, 4 browser end-to-end | `mvn verify`, `pytest`, `vitest`, `playwright` |
 | Coverage floors | Java 85% lines; Python 80%; web 50% lines | CI fails below these |
 | Universe | 50 large-cap US stocks | `V2__reference_data.sql` |
 
