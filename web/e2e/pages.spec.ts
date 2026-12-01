@@ -44,3 +44,23 @@ test('a viewer can read but is not offered the proposal buttons', async ({ page 
     await expect(page.getByRole('alert')).toBeVisible() // the API refuses: 403
   }
 })
+
+test('an admin can switch clients and manage roles, with no serious accessibility problems', async ({ page }) => {
+  await signIn(page, 'Admin')
+  await page.getByRole('link', { name: 'Clients', exact: true }).click()
+  await expect(page.locator('main')).toContainText(/Client book/)
+  await expectAccessible(page, 'Clients')
+
+  await page.getByRole('button', { name: 'Switch client or account' }).click()
+  await page.getByRole('option').first().click()
+  await expect(page).toHaveURL(/\/p\/\d+\/overview$/)
+
+  await page.getByRole('link', { name: 'Users & roles' }).click()
+  await expect(page.getByRole('group', { name: 'Roles for viewer@rebalancer.local' })).toBeVisible()
+  await expectAccessible(page, 'Users & roles')
+})
+
+test('the admin page is not offered to other roles', async ({ page }) => {
+  await signIn(page, 'Advisor')
+  await expect(page.getByRole('link', { name: 'Users & roles' })).toHaveCount(0)
+})

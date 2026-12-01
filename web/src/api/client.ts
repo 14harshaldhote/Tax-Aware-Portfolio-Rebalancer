@@ -1,7 +1,7 @@
 import type {
   ApprovalResult, AuditEvent, Attribution, Backtest, BacktestTrigger, CharityPlan, Exclusion, Frontier, HarvestScan,
   Holding, LotView, PortfolioSummary, RebalanceCheck, Restriction, Run, Security, TrackingError, TradeOptions, TradeView,
-  TransitionPlan, TaxSummary, WashSale, CorporateAction,
+  TransitionPlan, TaxSummary, WashSale, CorporateAction, Client, HistoryPoint, AdminUser, RoleInfo, AuditVerification,
 } from './types'
 import { getSession, getToken, setSession } from './auth'
 import type { Role, Session } from './auth'
@@ -85,7 +85,7 @@ const post = <T>(path: string, body?: unknown) =>
   })
 
 export function toSession(r: LoginResponse): Session {
-  return { token: r.token, refreshToken: r.refreshToken, userId: r.userId, email: r.email, roles: r.roles }
+  return { token: r.token, refreshToken: r.refreshToken, userId: r.userId, email: r.email, fullName: r.fullName ?? null, roles: r.roles }
 }
 
 export interface LoginResponse {
@@ -96,6 +96,7 @@ export interface LoginResponse {
   refreshExpiresAt: string
   userId: number
   email: string
+  fullName?: string | null
   roles: Role[]
 }
 
@@ -134,6 +135,13 @@ export const api = {
   frontier: (id: number) => request<Frontier>(`/portfolios/${id}/frontier`),
   backtest: (id: number, lambda: number, trigger: BacktestTrigger = 'calendar') =>
     request<Backtest>(`/portfolios/${id}/backtest?lambda=${lambda}&trigger=${trigger}`),
+  clients: () => request<Client[]>('/clients'),
+  history: (id: number, days: number) => request<HistoryPoint[]>(`/portfolios/${id}/history?days=${days}`),
+  adminUsers: () => request<AdminUser[]>('/admin/users'),
+  adminRoles: () => request<RoleInfo[]>('/admin/roles'),
+  setUserRoles: (userId: number, roles: Role[]) => put<AdminUser>(`/admin/users/${userId}/roles`, { roles }),
+  setUserActive: (userId: number, active: boolean) => put<AdminUser>(`/admin/users/${userId}/active`, { active }),
+  verifyAudit: () => request<AuditVerification>('/admin/audit/verify'),
   transition: (id: number, annualGainBudget: number, years: number) =>
     post<TransitionPlan>(`/portfolios/${id}/transition-plan`, { annualGainBudget, years }),
 }

@@ -21,9 +21,20 @@ import org.springframework.web.bind.annotation.RestController;
 public class PortfolioController {
 
     private final PortfolioService service;
+    private final PortfolioHistoryService history;
 
-    public PortfolioController(PortfolioService service) {
+    public PortfolioController(PortfolioService service, PortfolioHistoryService history) {
         this.service = service;
+        this.history = history;
+    }
+
+    @GetMapping("/{id}/history")
+    @Operation(summary = "Today's holdings valued over the last N days, next to the same amount in the index")
+    public List<PortfolioHistoryService.HistoryPoint> history(
+            @PathVariable long id,
+            @RequestParam(defaultValue = "365") @jakarta.validation.constraints.Min(5)
+            @jakarta.validation.constraints.Max(1100) int days) {
+        return history.history(id, days);
     }
 
     @GetMapping

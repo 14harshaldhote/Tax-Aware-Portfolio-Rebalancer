@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
 import type { ApprovalResult } from '../api/types'
 import { Badge, ErrorBox, Loading, PageHeader, StatCard } from '../components/ui'
-import { money, money2, pct, shares, signedMoney, tone } from '../format'
+import { money, money2, pct, shares, signedMoney, tone, rowTone } from '../format'
 
 export default function ProposalPage() {
   const { pid, runId } = useParams()
@@ -99,17 +99,17 @@ export default function ProposalPage() {
           </div>
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <div className="card overflow-x-auto p-0">
-              <h2 className="px-5 py-4 font-semibold">Sells ({p.sells.length}) by lot</h2>
-              <table className="min-w-full divide-y divide-slate-100">
-                <thead className="bg-slate-50">
+              <h2 className="px-5 py-4 card-title">Sells ({p.sells.length}) by lot</h2>
+              <table className="min-w-full divide-y divide-white/[0.04]">
+                <thead className="table-head">
                   <tr>
                     <th className="th">Ticker</th><th className="th">Lot</th><th className="th text-right">Shares</th>
                     <th className="th text-right">Basis</th><th className="th text-right">Gain</th><th className="th">Term</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-white/[0.04]">
                   {p.sells.map((s) => (
-                    <tr key={s.lotId}>
+                    <tr key={s.lotId} className={rowTone(s.realizedGain)}>
                       <td className="td font-medium">{s.ticker}</td>
                       <td className="td text-slate-500">#{s.lotId}</td>
                       <td className="td text-right">{shares(s.shares)}</td>
@@ -122,12 +122,12 @@ export default function ProposalPage() {
               </table>
             </div>
             <div className="card overflow-x-auto p-0">
-              <h2 className="px-5 py-4 font-semibold">Buys ({p.buys.length})</h2>
-              <table className="min-w-full divide-y divide-slate-100">
-                <thead className="bg-slate-50">
+              <h2 className="px-5 py-4 card-title">Buys ({p.buys.length})</h2>
+              <table className="min-w-full divide-y divide-white/[0.04]">
+                <thead className="table-head">
                   <tr><th className="th">Ticker</th><th className="th text-right">Shares</th><th className="th text-right">Price</th><th className="th text-right">Amount</th></tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-white/[0.04]">
                   {p.buys.map((b) => (
                     <tr key={b.securityId}>
                       <td className="td font-medium">{b.ticker}</td>

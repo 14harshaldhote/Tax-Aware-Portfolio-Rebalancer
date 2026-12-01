@@ -2,12 +2,45 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer base {
+  html { color-scheme: dark; font-feature-settings: 'cv11', 'ss01'; }
+  body {
+    @apply bg-canvas text-slate-900;
+    background-image:
+      radial-gradient(1200px 600px at 85% -10%, rgba(122, 99, 255, 0.10), transparent 60%),
+      radial-gradient(900px 500px at 10% 110%, rgba(34, 216, 245, 0.06), transparent 60%);
+  }
+  :focus-visible { @apply outline-none ring-2 ring-sky-400/70 ring-offset-0; }
+  ::selection { background: rgba(122, 99, 255, 0.45); }
+  * { scrollbar-color: #2a3649 transparent; }
+}
+
 @layer components {
-  .card { @apply rounded-xl border border-slate-200 bg-white p-5 shadow-sm; }
-  .btn { @apply inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-primary { @apply btn bg-indigo-600 text-white hover:bg-indigo-700; }
-  .btn-secondary { @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50; }
-  .btn-danger { @apply btn border border-rose-300 bg-white text-rose-700 hover:bg-rose-50; }
-  .th { @apply px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
-  .td { @apply px-3 py-2 text-sm tabular-nums; }
+  .card { @apply rounded-2xl border border-white/[0.06] bg-surface/90 p-5 shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset,0_20px_40px_-24px_rgba(0,0,0,0.8)]; }
+  .card-title { @apply text-[13px] font-semibold tracking-tight text-slate-900; }
+  .eyebrow { @apply text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500; }
+  .btn { @apply inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-gradient-to-b from-indigo-500 to-indigo-600 text-white shadow-glow-violet hover:from-indigo-400 hover:to-indigo-500; }
+  .btn-secondary { @apply btn border border-white/10 bg-white/[0.04] text-slate-800 hover:bg-white/[0.08]; }
+  .btn-danger { @apply btn border border-rose-300/60 bg-rose-50 text-rose-700 hover:bg-rose-100; }
+  .th { @apply whitespace-nowrap px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500; }
+  .td { @apply px-3 py-2.5 text-sm tabular-nums text-slate-800; }
+  .table-head { @apply border-b border-white/[0.06] bg-white/[0.02]; }
+  /* Gain and loss rows: a soft tint plus a neon edge, so the sign reads at a glance. */
+  .row-gain { @apply bg-emerald-400/[0.05] shadow-[inset_3px_0_0_0_#2cf0a8] hover:bg-emerald-400/[0.09]; }
+  .row-loss { @apply bg-rose-400/[0.06] shadow-[inset_3px_0_0_0_#ff4f7b] hover:bg-rose-400/[0.10]; }
+  .row-flat { @apply hover:bg-white/[0.03]; }
+  .input { @apply rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-sm text-slate-900 focus:border-sky-400/60; }
+  .glow-green { text-shadow: 0 0 18px rgba(44, 240, 168, 0.45); }
+  .glow-red { text-shadow: 0 0 18px rgba(255, 79, 123, 0.45); }
+  .glow-cyan { text-shadow: 0 0 18px rgba(46, 225, 255, 0.45); }
+}
+
+/* Native form controls on the dark surface. */
+@layer base {
+  select, input[type='number'], input[type='text'], input[type='email'], input[type='password'], input[type='search'] {
+    @apply bg-white/[0.04] text-slate-900;
+  }
+  select option { background: #0b111a; }
+  input[type='range'] { accent-color: #7a63ff; }
 }

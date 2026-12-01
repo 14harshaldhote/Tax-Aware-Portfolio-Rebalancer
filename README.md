@@ -4,7 +4,7 @@ A web app that keeps an investor's stock portfolio close to a market index **whi
 tax as possible**. It picks which shares to sell lot by lot, harvests losses to offset gains, follows
 the wash-sale rule, and shows in a backtest how much tax it saves compared with ordinary rebalancing.
 
-![Backtest: naive vs tax-aware](docs/screenshots/07-backtest.png)
+![Portfolio overview](docs/screenshots/03-overview.png)
 
 > Portfolio project. Tax rules are simplified (flat US federal rates, no state tax) and prices are
 > synthetic by default. Not investment or tax advice.
@@ -40,6 +40,8 @@ This app does it automatically, and a person still approves every trade.
 | **Backtest** | Runs a tax-aware strategy and a naive one side by side over price history, and reports the tax saved (*tax alpha*) |
 | **Tax summary** | Nets short-term and long-term gains and losses for the year, applies the $3,000 offset against income, and carries the rest forward |
 | **Audit trail** | Every sign-in, proposal, approval and trade is recorded in a tamper-evident log |
+| **Client book** | Every household and its accounts on one page, with a switcher to jump to any account |
+| **User administration** | An admin assigns roles, switches sign-ins on or off and sees what each role may do |
 
 ## How it works
 
@@ -89,29 +91,38 @@ For an advisory firm, the benefits are:
 
 ## Screenshots
 
-**Overview.** Value, unrealised gain, tracking error, and a check on whether the portfolio needs a rebalance.
-![Overview](docs/screenshots/02-overview.png)
+**Clients.** Every household the user can see, its value split into cost and unrealised gain, and each account one click away.
+![Clients](docs/screenshots/02-clients.png)
+
+**Overview.** Value, gain, return against the index and tracking error; performance and sector charts; holdings tinted green or red by gain.
+![Overview](docs/screenshots/03-overview.png)
+
+**Client switcher.** Search and jump to any account of any client.
+![Client switcher](docs/screenshots/04-switcher.png)
 
 **Tax-loss harvesting.** Losses that can be harvested, the tax each saves, wash-sale flags, and correlated replacement stocks.
-![Harvest](docs/screenshots/03-harvest.png)
+![Harvest](docs/screenshots/05-harvest.png)
 
 **Optimizer.** The curve shows how much tax each point of tracking error costs. Pick the balance with the slider, add trading constraints, and run.
-![Optimize](docs/screenshots/04-optimize.png)
+![Optimize](docs/screenshots/06-optimize.png)
 
-**Proposal.** The suggested sells (by lot) and buys. Here tracking error falls from 7.86% to 1.64%. It waits for a second person to approve.
-![Proposal](docs/screenshots/05-proposal.png)
+**Proposal.** The suggested sells (by lot) and buys, waiting for a second person to approve. Here tracking error falls from 7.86% to 3.48%.
+![Proposal](docs/screenshots/07-proposal.png)
 
-**Transition planner.** Moves a concentrated portfolio into the index over 4 years, at $60,000 of gains a year.
-![Transition](docs/screenshots/06-transition.png)
+**Transition planner.** Moves a concentrated portfolio into the index over several years within a yearly gains budget.
+![Transition](docs/screenshots/08-transition.png)
 
 **Backtest.** Naive vs tax-aware over two years of prices: tax alpha before and after liquidation, and tax by year.
-![Backtest](docs/screenshots/07-backtest.png)
+![Backtest](docs/screenshots/09-backtest.png)
 
-**Taxes.** Year-by-year netting of short-term and long-term gains, wash-sale matches across the household's accounts (here a loss sold in one account was replaced in the other, so the loss moves into the new shares' cost), and a plan for giving shares to charity instead of cash.
-![Taxes](docs/screenshots/08-taxes.png)
+**Taxes.** Year-by-year netting of short-term and long-term gains, wash-sale matches across the household's accounts, and a plan for giving shares to charity instead of cash.
+![Taxes](docs/screenshots/10-taxes.png)
 
-**Activity.** Trades and the audit trail.
-![Activity](docs/screenshots/09-activity.png)
+**Activity.** Buys in green, sells in red, with the reason for each trade, and the audit trail.
+![Activity](docs/screenshots/11-activity.png)
+
+**Users and roles.** The permission matrix, role toggles per user, sign-in on/off, and a check that the audit chain is intact.
+![Users and roles](docs/screenshots/12-admin.png)
 
 **Sign in.** Five demo users, one per role.
 ![Sign in](docs/screenshots/01-sign-in.png)
@@ -145,7 +156,9 @@ All demo users have the password `demo1234`. The sign-in page fills each one in 
 | `advisor@rebalancer.local` | Advisor | View, propose and trade for clients |
 | `approver@rebalancer.local` | Approver | Approve or reject proposals made by someone else |
 | `viewer@rebalancer.local` | Viewer | Read only |
-| `admin@rebalancer.local` | Admin | Everything, plus the audit-trail check |
+| `admin@rebalancer.local` | Admin | Everything, plus user and role administration and the audit-trail check |
+
+Three more clients (`chen@`, `okafor@` and `romero@rebalancer.local`, same password) own the other households in the client book.
 
 **Try the main flow:**
 1. Sign in as the advisor.

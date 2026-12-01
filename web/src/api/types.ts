@@ -406,3 +406,56 @@ export interface CorporateAction {
   basisAllocation: number | null
   portfolios: number
 }
+
+export interface ClientAccount {
+  id: number
+  name: string
+  accountType: 'TAXABLE' | 'IRA'
+  totalValue: number
+  unrealizedGain: number
+  costBasis: number
+  openLots: number
+}
+
+export interface Client {
+  householdId: number
+  name: string
+  segment: string | null
+  contactName: string | null
+  contactEmail: string
+  totalValue: number
+  unrealizedGain: number
+  costBasis: number
+  accounts: ClientAccount[]
+}
+
+export interface HistoryPoint {
+  date: string
+  holdings: number
+  index: number
+}
+
+export interface AdminUser {
+  id: number
+  email: string
+  fullName: string | null
+  roles: import('./auth').Role[]
+  active: boolean
+  lastLoginAt: string | null
+  createdAt: string
+  portfolios: number
+  household: string | null
+}
+
+export interface RoleInfo {
+  role: import('./auth').Role
+  permissions: ('VIEW' | 'TRADE' | 'APPROVE' | 'ADMINISTER')[]
+  description: string
+  users: number
+}
+
+export interface AuditVerification {
+  valid: boolean
+  checked: number
+  firstBrokenId: number | null
+}

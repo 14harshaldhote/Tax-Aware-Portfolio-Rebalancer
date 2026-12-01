@@ -13,3 +13,14 @@ export const tone = (v: number, invert = false) => {
   if (v === 0) return 'text-slate-600'
   return good ? 'text-emerald-700' : 'text-rose-600'
 }
+
+const compact = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 })
+/** $4.92M, $380K: for headline tiles and chart axes. */
+export const moneyCompact = (v: number) => compact.format(v)
+export const signedPct = (v: number, digits = 2) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(digits)}%`
+
+/** Row class for a gain or loss: green tint above zero, red below. */
+export const rowTone = (v: number) => (v > 0 ? 'row-gain' : v < 0 ? 'row-loss' : 'row-flat')
+
+export const initials = (name: string) =>
+  name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')

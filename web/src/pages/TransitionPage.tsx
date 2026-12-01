@@ -1,3 +1,4 @@
+import { axisProps, tooltipProps, legendProps } from '../chartTheme'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -36,7 +37,6 @@ export default function TransitionPage() {
     <>
       <PageHeader
         title="Transition a legacy portfolio"
-        subtitle="Move a concentrated portfolio into the index over several years without realising more than a set amount of gains per year."
       />
       <div className="card flex flex-wrap items-end gap-6">
         <label className="text-sm font-medium">
@@ -71,25 +71,25 @@ export default function TransitionPage() {
           <div className="card h-80">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chart} margin={{ top: 8, right: 8, bottom: 8, left: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="year" />
-                <YAxis />
-                <Tooltip />
-                <Legend />
-                <Bar dataKey="Tracking error %" fill="#4f46e5" isAnimationActive={false} />
-                <Bar dataKey="Tax ($k)" fill="#f59e0b" isAnimationActive={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                <XAxis {...axisProps} dataKey="year" />
+                <YAxis {...axisProps} />
+                <Tooltip {...tooltipProps} />
+                <Legend {...legendProps} />
+                <Bar dataKey="Tracking error %" fill="#00a9c8" isAnimationActive={false} />
+                <Bar dataKey="Tax ($k)" fill="#d48806" isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
           <div className="card overflow-x-auto p-0">
-            <table className="min-w-full divide-y divide-slate-100">
-              <thead className="bg-slate-50">
+            <table className="min-w-full divide-y divide-white/[0.04]">
+              <thead className="table-head">
                 <tr>
                   <th className="th">Year</th><th className="th text-right">TE before</th><th className="th text-right">TE after</th>
                   <th className="th text-right">Gains realised</th><th className="th text-right">Tax</th><th className="th text-right">Trades</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-white/[0.04]">
                 {plan.years.map((y) => (
                   <tr key={y.year}>
                     <td className="td">{y.year}</td>

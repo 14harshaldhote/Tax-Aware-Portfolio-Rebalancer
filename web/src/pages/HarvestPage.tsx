@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
-import { Badge, ErrorBox, Loading, PageHeader, StatCard } from '../components/ui'
+import { Badge, Chip, ErrorBox, Loading, PageHeader, StatCard } from '../components/ui'
 import { money, pct, signedMoney } from '../format'
 
 export default function HarvestPage() {
@@ -34,7 +34,7 @@ export default function HarvestPage() {
     <>
       <PageHeader
         title="Tax-loss harvesting"
-        subtitle={`Lots down at least ${pct(d.thresholdPct, 0)} as of ${d.asOf}. Replacements are same-sector stocks ranked by 1-year correlation.`}
+        subtitle={<><Chip>Threshold {pct(d.thresholdPct, 0)}</Chip><Chip>As of {d.asOf}</Chip></>}
         actions={
           <button className="btn-primary" onClick={propose} disabled={busy}>
             {busy ? 'Optimising…' : 'Propose trades'}
@@ -43,14 +43,14 @@ export default function HarvestPage() {
       />
       {error && <ErrorBox message={error} />}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Tax that can be saved" value={money(d.totalTaxSaved)} valueClass="text-emerald-700" hint="excluding wash-sale blocked" />
-        <StatCard label="Harvestable losses" value={signedMoney(d.totalHarvestableLoss)} valueClass="text-rose-600" />
+        <StatCard label="Tax that can be saved" value={money(d.totalTaxSaved)} valueClass="text-emerald-700 glow-green" hint="excluding wash-sale blocked" />
+        <StatCard label="Harvestable losses" value={signedMoney(d.totalHarvestableLoss)} valueClass="text-rose-600 glow-red" />
         <StatCard label="Opportunities" value={d.opportunities.length} hint={`${blocked} blocked by the wash-sale rule`} />
       </div>
 
       <div className="card mt-6 overflow-x-auto p-0">
-        <table className="min-w-full divide-y divide-slate-100">
-          <thead className="bg-slate-50">
+        <table className="min-w-full">
+          <thead className="table-head">
             <tr>
               <th className="th">Security</th>
               <th className="th text-right">Lots</th>
@@ -60,9 +60,9 @@ export default function HarvestPage() {
               <th className="th">Replace with (correlation)</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-white/[0.04]">
             {d.opportunities.map((o) => (
-              <tr key={o.securityId} className={o.washSaleBlocked ? 'bg-amber-50/50' : ''}>
+              <tr key={o.securityId} className={o.washSaleBlocked ? 'bg-amber-400/[0.06] shadow-[inset_3px_0_0_0_#ffbf2e]' : 'row-loss'}>
                 <td className="td">
                   <div className="font-medium">{o.ticker}</div>
                   <div className="text-xs text-slate-500">{o.sector}</div>
@@ -97,8 +97,7 @@ export default function HarvestPage() {
 
       {restrictions.data && restrictions.data.length > 0 && (
         <div className="card mt-6">
-          <h2 className="font-semibold">Restricted (cannot buy yet)</h2>
-          <p className="mt-1 text-sm text-slate-500">Sold at a loss recently. Buying back within 30 days would void the loss.</p>
+          <h2 className="card-title">Restricted (cannot buy yet)</h2>
           <div className="mt-3 flex flex-wrap gap-2">
             {restrictions.data.map((r) => (
               <Badge key={r.securityId} tone="red">{r.ticker} until {r.until}</Badge>

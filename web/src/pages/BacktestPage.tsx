@@ -1,3 +1,4 @@
+import { axisProps, tooltipProps, legendProps } from '../chartTheme'
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -26,7 +27,6 @@ export default function BacktestPage() {
     <>
       <PageHeader
         title="Backtest: naive vs tax-aware"
-        subtitle="Both start from the same cash in the benchmark and rebalance monthly over the stored prices, paying a 5 bp spread. Naive trims overweight names oldest lots first; tax-aware runs the optimizer. The index is point in time: names that left it or delisted are sold, not quietly dropped."
         actions={
           <div className="flex items-center gap-4">
           <label className="flex items-center gap-2 text-sm font-medium">
@@ -61,19 +61,16 @@ export default function BacktestPage() {
             <StatCard
               label="Tax alpha, before liquidation"
               value={`${pct(b.taxAlpha)} / yr`}
-              valueClass={tone(b.taxAlpha)}
-              hint="tax saved along the way, per year, as a share of the start value"
+              valueClass={`${tone(b.taxAlpha)} glow-green`}
             />
             <StatCard
               label="Tax alpha, after liquidation"
               value={`${pct(b.taxAlphaLiquidated)} / yr`}
               valueClass={tone(b.taxAlphaLiquidated)}
-              hint="if both were sold on the last day: harvesting mostly defers tax"
             />
             <StatCard
               label="Pre-tax difference"
               value={`${pct(b.pretaxDifference)} / yr`}
-              hint="return gap from drifting off the index; not tax skill"
             />
             <StatCard
               label="Period"
@@ -85,20 +82,20 @@ export default function BacktestPage() {
           <div className="card mt-6 h-80">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chart} margin={{ top: 8, right: 16, bottom: 8, left: 16 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="date" minTickGap={60} />
-                <YAxis tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`} domain={['auto', 'auto']} />
-                <Tooltip formatter={(v: number) => money(v)} />
-                <Legend />
-                <Line type="monotone" dataKey="Naive" stroke="#94a3b8" dot={false} strokeWidth={2} isAnimationActive={false} />
-                <Line type="monotone" dataKey="Tax-aware" stroke="#4f46e5" dot={false} strokeWidth={2} isAnimationActive={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                <XAxis {...axisProps} dataKey="date" minTickGap={60} />
+                <YAxis {...axisProps} tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`} domain={['auto', 'auto']} />
+                <Tooltip {...tooltipProps} formatter={(v: number) => money(v)} />
+                <Legend {...legendProps} />
+                <Line type="monotone" dataKey="Naive" stroke="#7d8899" dot={false} strokeWidth={2} isAnimationActive={false} />
+                <Line type="monotone" dataKey="Tax-aware" stroke="#00a9c8" dot={false} strokeWidth={2} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
 
           <div className="card mt-6 overflow-x-auto p-0">
-            <table className="min-w-full divide-y divide-slate-100">
-              <thead className="bg-slate-50">
+            <table className="min-w-full divide-y divide-white/[0.04]">
+              <thead className="table-head">
                 <tr>
                   <th className="th">Strategy</th>
                   <th className="th text-right">Pre-tax value</th>
@@ -112,7 +109,7 @@ export default function BacktestPage() {
                   <th className="th text-right">Trading costs</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-white/[0.04]">
                 <StrategyRow label="Naive" s={b.naive} />
                 <StrategyRow label="Tax-aware" s={b.taxAware} />
               </tbody>
@@ -151,8 +148,8 @@ function YearTable({ title, s }: { title: string; s: BacktestStrategy }) {
   return (
     <div className="card overflow-x-auto p-0">
       <h3 className="px-5 pt-4 text-sm font-semibold">{title}</h3>
-      <table className="mt-2 min-w-full divide-y divide-slate-100">
-        <thead className="bg-slate-50">
+      <table className="mt-2 min-w-full divide-y divide-white/[0.04]">
+        <thead className="table-head">
           <tr>
             <th className="th">Year</th>
             <th className="th text-right">Short-term</th>
@@ -160,7 +157,7 @@ function YearTable({ title, s }: { title: string; s: BacktestStrategy }) {
             <th className="th text-right">Tax</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-white/[0.04]">
           {s.years.map((y) => (
             <tr key={y.year}>
               <td className="td">{y.year}</td>

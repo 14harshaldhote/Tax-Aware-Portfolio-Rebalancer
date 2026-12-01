@@ -161,7 +161,8 @@ http://localhost:8000/docs (quant engine) once the app is running. Every call ex
 | Area | Endpoints |
 | --- | --- |
 | Sign-in | `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
-| Portfolios | `GET /portfolios`, `GET /portfolios/{id}`, `.../holdings`, `.../lots`, `.../risk` |
+| Clients | `GET /clients` (households the caller can see, each with its accounts' value and unrealised gain) |
+| Portfolios | `GET /portfolios`, `GET /portfolios/{id}`, `.../holdings`, `.../lots`, `.../risk`, `.../history?days=` (today's holdings against the index) |
 | Trading | `GET .../trades`, `POST .../trades/buy`, `POST .../trades/sell`, `GET .../sell-preview` (which lots a sale would use) |
 | Harvesting | `GET .../harvest-opportunities`, `GET .../restrictions` (wash-sale window) |
 | Proposals | `POST /portfolios/{id}/optimizations` (202, solved by the worker), `GET /optimizations/{runId}`, `POST /optimizations/{runId}/approve`, `POST /optimizations/{runId}/reject`, `GET /portfolios/{id}/frontier` |
@@ -169,6 +170,7 @@ http://localhost:8000/docs (quant engine) once the app is running. Every call ex
 | Taxes | `GET .../tax-summary`, `GET .../wash-sales`, `GET .../corporate-actions` |
 | Exclusions | `GET`, `PUT .../exclusions` |
 | Audit and admin | `GET /portfolios/{id}/audit`, `GET /admin/audit/verify`, `POST /admin/corporate-actions` |
+| Users and roles (admin only) | `GET /admin/users`, `GET /admin/roles` (permission matrix), `PUT /admin/users/{id}/roles`, `PUT /admin/users/{id}/active` |
 | Operations | `GET /ops/status`, `POST /ops/batch/rebalance-review`, `GET /ops/batch-runs`, `GET /ops/dead-letters/{stream}`, `GET /market-data/health` |
 | Version 2 | `GET /api/v2/portfolios` (offset pages), `GET /api/v2/portfolios/{id}/trades` (cursor pages) |
 

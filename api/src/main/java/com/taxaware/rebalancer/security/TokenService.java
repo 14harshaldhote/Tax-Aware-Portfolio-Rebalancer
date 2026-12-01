@@ -140,7 +140,11 @@ public class TokenService {
     }
 
     UserRow load(long userId) {
-        String email = jdbc.queryForObject("SELECT email FROM app_user WHERE id = ?", String.class, userId);
+        var user = jdbc.queryForMap("SELECT email, active FROM app_user WHERE id = ?", userId);
+        if (!Boolean.TRUE.equals(user.get("active"))) {
+            throw new InvalidTokenException("This account is switched off");
+        }
+        String email = (String) user.get("email");
         List<String> roles = jdbc.queryForList("SELECT role FROM user_role WHERE user_id = ? ORDER BY role", String.class,
                 userId);
         return new UserRow(userId, email, roles);
