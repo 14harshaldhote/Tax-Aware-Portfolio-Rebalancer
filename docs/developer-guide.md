@@ -315,3 +315,4 @@ dict annotated with the wrong key type in the backtest (mypy).
 | | `feature/scale` | Transactional outbox, dead-letter streams, circuit breaker and retry, nightly review batch with ShedLock, API v2 paging, partitioned prices, read-replica routing, market-data checks, Prometheus, Grafana and tracing |
 | | `feature/interview-prep` | Interview prep notes, deployment, backups and recovery (RPO/RTO, blue-green, expand/contract migrations); backtest numbers refreshed |
 | | `feature/testing-depth` | Property-based tests (jqwik, Hypothesis), mutation testing (PIT), API-engine contract tests, Playwright end-to-end and axe accessibility tests, React error boundary, Dependabot and Trivy image scan |
+| | `feature/ui-redesign` | README rewrite; dark dashboard with client book and switcher, user and role administration; tax savings this year, capital gains budget, needs-attention list, household page and pre-trade checklist |

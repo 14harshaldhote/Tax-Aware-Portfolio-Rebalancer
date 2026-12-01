@@ -202,6 +202,10 @@ up threads waiting for timeouts. `QuantResilience`.
 
 - **Maker-checker:** whoever proposed a run can't approve it. Enforced in the service *and* by a
   CHECK constraint.
+- **Pre-trade checklist:** before approving, the approver sees each control passed or failed: a
+  second person, no restricted or excluded buys, cash stays positive, gains within the yearly
+  budget, tracking error falls, prices unchanged since the solve. Blocking checks are also enforced
+  where the trade happens; the list makes the reasoning visible.
 - **Audit:** an append-only `audit_event` table where each row stores a hash of the previous one.
   The verify endpoint recomputes the chain and reports the first tampered row.
 - **Idempotency:** an `Idempotency-Key` header replays the first response for 24 h. A retry over a
