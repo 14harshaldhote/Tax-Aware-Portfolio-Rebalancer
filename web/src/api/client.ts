@@ -1,6 +1,7 @@
 import type {
-  ApprovalResult, AuditEvent, Backtest, Frontier, HarvestScan, Holding, LotView, PortfolioSummary, Restriction, Run,
-  TrackingError, TradeView, TransitionPlan, TaxSummary, WashSale, CorporateAction,
+  ApprovalResult, AuditEvent, Attribution, Backtest, BacktestTrigger, CharityPlan, Exclusion, Frontier, HarvestScan,
+  Holding, LotView, PortfolioSummary, RebalanceCheck, Restriction, Run, Security, TrackingError, TradeOptions, TradeView,
+  TransitionPlan, TaxSummary, WashSale, CorporateAction,
 } from './types'
 import { getSession, getToken, setSession } from './auth'
 import type { Role, Session } from './auth'
@@ -98,6 +99,9 @@ export interface LoginResponse {
   roles: Role[]
 }
 
+const put = <T>(path: string, body: unknown) =>
+  request<T>(path, { method: 'PUT', body: JSON.stringify(body) })
+
 export const api = {
   login: (email: string, password: string) => post<LoginResponse>('/auth/login', { email, password }),
   logout: () => post<void>('/auth/logout', { refreshToken: getSession()?.refreshToken ?? null }),
@@ -114,13 +118,22 @@ export const api = {
   harvest: (id: number) => request<HarvestScan>(`/portfolios/${id}/harvest-opportunities`),
   restrictions: (id: number) => request<Restriction[]>(`/portfolios/${id}/restrictions`),
   trades: (id: number) => request<TradeView[]>(`/portfolios/${id}/trades`),
-  propose: (id: number, lambdaTax: number) => post<Run>(`/portfolios/${id}/optimizations`, { lambdaTax }),
+  propose: (id: number, lambdaTax: number, options?: TradeOptions) =>
+    post<Run>(`/portfolios/${id}/optimizations`, { lambdaTax, options }),
+  securities: () => request<Security[]>('/securities'),
+  exclusions: (id: number) => request<Exclusion[]>(`/portfolios/${id}/exclusions`),
+  setExclusions: (id: number, securityIds: number[], reason?: string) =>
+    put<Exclusion[]>(`/portfolios/${id}/exclusions`, { securityIds, reason }),
+  rebalanceCheck: (id: number) => request<RebalanceCheck>(`/portfolios/${id}/rebalance-check`),
+  attribution: (id: number, start: string) => request<Attribution>(`/portfolios/${id}/attribution?start=${start}`),
+  charity: (id: number, amount: number) => request<CharityPlan>(`/portfolios/${id}/charity?amount=${amount}`),
   runs: (id: number) => request<Run[]>(`/portfolios/${id}/optimizations`),
   run: (runId: number) => request<Run>(`/optimizations/${runId}`),
   approve: (runId: number) => post<ApprovalResult>(`/optimizations/${runId}/approve`),
   reject: (runId: number) => post<Run>(`/optimizations/${runId}/reject`),
   frontier: (id: number) => request<Frontier>(`/portfolios/${id}/frontier`),
-  backtest: (id: number, lambda: number) => request<Backtest>(`/portfolios/${id}/backtest?lambda=${lambda}`),
+  backtest: (id: number, lambda: number, trigger: BacktestTrigger = 'calendar') =>
+    request<Backtest>(`/portfolios/${id}/backtest?lambda=${lambda}&trigger=${trigger}`),
   transition: (id: number, annualGainBudget: number, years: number) =>
     post<TransitionPlan>(`/portfolios/${id}/transition-plan`, { annualGainBudget, years }),
 }

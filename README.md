@@ -52,6 +52,32 @@ Tax alpha is **4.35% a year before liquidation, 0.84% after**. The gap is the ho
 harvesting mostly *defers* tax, because replacements are bought at lower prices. Results are
 cached in Redis for 12 hours or until new prices load.
 
+The backtest is survivorship-free: the benchmark is read point in time from `benchmark_weight.as_of`
+(both books trade to each new weight set on its date), and a security with `delisted_on` is sold on
+that day at its last price instead of quietly vanishing from history. Both books pay `spreadBps`
+(default 5 bp) on every dollar traded. `trigger=threshold` makes the tax-aware book trade only when
+something has changed since its last rebalance (a name drifted 2 points from the weights it chose,
+idle cash, or a new harvestable loss) instead of every month. On the seeded data it trades 36 times
+instead of 25, because losses appear between month-ends, and tax alpha after liquidation is 1.12%
+a year against 1.10% monthly (both with a 5 bp spread).
+
+### Portfolio construction and analytics
+
+| Feature | How it works | Where |
+| --- | --- | --- |
+| Trading costs | Each dollar traded costs `spread_bps` (half the bid-ask spread plus fees) in the objective, so the optimizer skips trades that don't pay for themselves; the proposal reports `estTradingCost`. | `optimizer.py` |
+| Whole shares | The QP works in dollars; with `wholeShares` every trade is rounded down to whole shares and leftover cash tops up the most underweight names one share at a time. | `optimizer._top_up_whole_shares` |
+| Sector limits | `maxSectorActive` keeps every sector within that many points of the index. If frozen lots make it impossible, it solves without the limit and says so in the message. | `optimizer.py` |
+| Exclusions (ESG) | `portfolio_exclusion` holds names a client won't own. They are never bought, the benchmark is renormalised without them, and existing positions are wound down as taxes allow. | `ExclusionController`, `V6__quant_upgrades.sql` |
+| Cash reserve | `cashTarget` keeps a share of the account in cash after trading. | `optimizer.py` |
+| Risk models | Ledoit-Wolf shrinkage (default: blends the noisy sample covariance toward a scaled identity by the optimal amount) or a 5-factor PCA model (common factors plus specific risk). The plain sample covariance is still available. | `risk.py` |
+| Rebalance trigger | `GET .../rebalance-check`: tracking error, the largest single-name drift, idle cash and harvestable losses against limits, with the reasons in words. Loss lots frozen by a recent purchase don't count. | `analytics.rebalance_check` |
+| Attribution | `GET .../attribution?start=`: Brinson-Fachler split of the period's active return into allocation (sector bets), selection (names within a sector) and interaction; the three add up to the active return exactly. Start holdings are rebuilt from today's lots by undoing later trades. | `analytics.brinson` |
+| Charitable giving | `GET .../charity?amount=`: which long-term lots to give in kind, most gain per dollar first. The charity gets the same value, the investor deducts market value, and the gain is never taxed. | `analytics.charity_plan` |
+
+Proposal options travel with the run (`optimization_run.params.options`), so a run re-queued by the
+sweeper is solved with the same constraints.
+
 ### Concurrency: two writers, two stores
 
 Spring and the Python worker both write to Postgres, and Postgres and Redis can't share a
@@ -207,3 +233,4 @@ cd web && npm test        # Vitest + React Testing Library
 | | `feature/concurrency-locks` | Row locks with a fixed order, portfolio versions, atomic worker claims, stuck-run sweeper |
 | | `feature/banking-controls` | Roles in the JWT, maker-checker, hash-chained audit trail, idempotency keys, refresh and revocation, encrypted account number |
 | | `feature/tax-logic` | Wash-sale basis adjustment across households, holding-period tacking, ST/LT netting with the $3,000 offset and carryforward, corporate actions |
+| | `feature/quant-upgrades` | Trading costs, whole shares, sector limits, exclusions, cash reserve, Ledoit-Wolf and factor risk models, survivorship-free backtest with reconstitution and delistings, threshold trigger, Brinson attribution, charitable giving |

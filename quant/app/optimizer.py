@@ -11,10 +11,21 @@ Objective:
   + lambda * sum_j tau_j g_j s_j    tax cost: g_j = (P - basis)/P is the gain per dollar sold,
                                     negative for a loss, so harvesting a loss is a reward
   + kappa  * (sum s + sum x)        turnover penalty: no swarm of tiny trades
+  + c      * (sum s + sum x)        trading cost: c = half the bid-ask spread plus fees, per dollar traded
 
 Constraints:
-    cash after trades >= 0                       (sum x <= cash/V + sum s)
+    cash after trades >= cash_target             (sum x <= cash/V + sum s - cash_target)
     sum_j g_j s_j * V <= gain_budget  (optional) net realised gain cap, for transitions
+    |sector weight - benchmark sector weight| <= max_sector_active   (optional)
+
+Exclusions (ESG screens, client restrictions): excluded names can't be bought and are dropped from
+the benchmark, which is renormalised. Existing holdings are not dumped: the optimizer winds them down
+as tax allows, which is how a direct-indexing account adopts a screen without a tax bill.
+
+Whole shares: the QP works in dollars. With whole_shares on, sells and buys are rounded down to whole
+shares and the cash left over buys single shares of the names furthest below target, one at a time.
+A mixed-integer solve would be exact but slow and needs a commercial solver for this size; the
+rounding costs a few basis points of tracking error at most.
 
 TE is quadratic and every other term is linear, so this is a convex QP with a single optimum.
 It is solved with cvxpy + Clarabel (both free): SciPy's general SLSQP stalled on this shape.
@@ -60,6 +71,11 @@ class Params:
     kappa: float = 0.0005
     gain_budget: float | None = None
     min_trade: float = 50.0
+    spread_bps: float = 0.0                  # one-way trading cost per dollar, in basis points
+    whole_shares: bool = False
+    max_sector_active: float | None = None   # e.g. 0.02: each sector within 2 points of the benchmark
+    excluded_ids: frozenset[int] = frozenset()
+    cash_target: float = 0.0                 # fraction of value to keep in cash after trading
 
 
 @dataclass
@@ -97,6 +113,7 @@ class Result:
     cash_after: float
     sells: list[LotSale]
     buys: list[Buy]
+    est_trading_cost: float = 0.0  # spread and fees on the proposed trades, dollars
 
 
 def _floor4(v: float) -> float:
@@ -123,6 +140,9 @@ class _Model:
         self.tau = np.array([p.settings.rate_short_term if t == "ST" else p.settings.rate_long_term for t in self.terms])
         self.tax_per_dollar = self.tau * self.gain_frac
         self.wash_key = [p.securities[sid].wash_key for sid in p.security_ids]
+        sectors = sorted({p.securities[sid].sector for sid in p.security_ids})
+        self.sector_matrix = np.array([[1.0 if p.securities[sid].sector == sec else 0.0 for sid in p.security_ids]
+                                       for sec in sectors])
         # Sigma = R R': TE^2 = ||R' a||^2, the form a conic solver expects. Tiny ridge for numerical safety.
         self.cov_root = np.linalg.cholesky(p.cov + 1e-10 * np.eye(n))
 
@@ -136,28 +156,61 @@ class _Model:
         active = self.h - lot_matrix @ s + x - p.benchmark
         objective = (cp.sum_squares(self.cov_root.T @ active)
                      + params.lambda_tax * (self.tax_per_dollar @ s)
-                     + params.kappa * (cp.sum(s) + cp.sum(x)))
+                     + (params.kappa + params.spread_bps / 1e4) * (cp.sum(s) + cp.sum(x)))
         constraints = [
             s <= np.where(frozen_lot, 0.0, self.lot_mv / self.value),
             x <= np.where(no_buy, 0.0, 1.0),
-            p.cash / self.value + cp.sum(s) - cp.sum(x) >= 0,
+            p.cash / self.value + cp.sum(s) - cp.sum(x) >= params.cash_target,
         ]
         if params.gain_budget is not None:
             constraints.append(self.gain_frac @ s <= params.gain_budget / self.value)
+        if params.max_sector_active is not None:
+            sector_active = self.sector_matrix @ active
+            constraints += [sector_active <= params.max_sector_active, sector_active >= -params.max_sector_active]
         problem = cp.Problem(cp.Minimize(objective), constraints)
         problem.solve(solver=cp.CLARABEL)
+        if problem.status in ("infeasible", "infeasible_inaccurate"):
+            raise Infeasible(problem.status)
         if s.value is None or x.value is None:
             raise RuntimeError(f"Optimizer failed: {problem.status}")
         z = np.concatenate([np.clip(s.value, 0, None), np.clip(x.value, 0, None)])
         return z, problem.status
 
 
+class Infeasible(Exception):
+    """The constraints can't all hold (say a sector limit while the lots that would fix it are frozen)."""
+
+
+def _without_excluded(problem: Problem, excluded: frozenset[int]) -> Problem:
+    """Drop excluded names from the benchmark and renormalise: the client's own index."""
+    if not excluded:
+        return problem
+    b = np.where(np.isin(problem.security_ids, list(excluded)), 0.0, problem.benchmark)
+    if b.sum() <= 0:
+        raise ValueError("Every benchmark name is excluded")
+    return replace(problem, benchmark=b / b.sum())
+
+
 def optimize(problem: Problem, params: Params) -> Result:
+    problem = _without_excluded(problem, params.excluded_ids)
+    try:
+        return _optimize(problem, params)
+    except Infeasible:
+        if params.max_sector_active is None:
+            raise RuntimeError("Optimizer failed: constraints are infeasible") from None
+        r = _optimize(problem, replace(params, max_sector_active=None))
+        r.message = (f"sector limit of {params.max_sector_active:.1%} is not reachable from these holdings "
+                     f"(frozen wash-sale lots or cash); solved without it. {r.message}")
+        r.status = "COMPLETED_WITH_WARNINGS"
+        return r
+
+
+def _optimize(problem: Problem, params: Params) -> Result:
     model = _Model(problem)
     n, m = model.n, model.m
     sids = problem.security_ids
 
-    no_buy = np.array([sid in problem.restricted_ids for sid in sids])
+    no_buy = np.array([sid in problem.restricted_ids or sid in params.excluded_ids for sid in sids])
     restricted_keys = {problem.securities[s].wash_key for s in problem.restricted_ids if s in problem.securities}
     no_buy |= np.array([k in restricted_keys for k in model.wash_key])
     is_loss = model.gain_frac < 0
@@ -191,6 +244,8 @@ def optimize(problem: Problem, params: Params) -> Result:
         lot = problem.lots[j]
         price = float(problem.prices[model.lot_sec[j]])
         shares = min(_floor4(s[j] * model.value / price), lot.open_qty)  # never round up past the lot
+        if params.whole_shares and shares < lot.open_qty - 1e-9:
+            shares = float(math.floor(shares))   # whole shares, unless the sale empties the lot
         if shares <= 0:
             continue
         gain = round((price - lot.cost_basis) * shares, 2)
@@ -201,17 +256,24 @@ def optimize(problem: Problem, params: Params) -> Result:
                              price, lot.cost_basis, gain, t))
 
     # Buys are paid from cash plus sale proceeds; round shares down and scale so cash never goes negative.
-    available = problem.cash + sum(q.shares * q.price for q in sells)
+    reserve = params.cash_target * model.value
+    available = problem.cash + sum(q.shares * q.price for q in sells) - reserve
     wanted = x * model.value
-    scale = min(1.0, available / wanted.sum()) if wanted.sum() > 0 else 1.0
-    buys = []
+    scale = min(1.0, max(available, 0.0) / wanted.sum()) if wanted.sum() > 0 else 1.0
+    bought: dict[int, float] = {}
     for i in np.nonzero(x)[0]:
         price = float(problem.prices[i])
-        shares = _floor4(wanted[i] * scale / price)
+        shares = wanted[i] * scale / price
+        shares = float(math.floor(shares)) if params.whole_shares else _floor4(shares)
         if shares > 0:
-            buys.append(Buy(sids[i], problem.securities[sids[i]].ticker, shares, price, round(shares * price, 2)))
+            bought[i] = shares
+    if params.whole_shares:
+        _top_up_whole_shares(bought, wanted, problem.prices, available, no_buy2)
+    buys = [Buy(sids[i], problem.securities[sids[i]].ticker, q, float(problem.prices[i]),
+                round(q * float(problem.prices[i]), 2)) for i, q in bought.items()]
     tax = st * problem.settings.rate_short_term + lt * problem.settings.rate_long_term
-    cash_after = available - sum(bu.shares * bu.price for bu in buys)
+    cash_after = available + reserve - sum(bu.shares * bu.price for bu in buys)
+    traded = sum(q.shares * q.price for q in sells) + sum(bu.amount for bu in buys)
     return Result(
         status="COMPLETED" if solver_status == "optimal" else "COMPLETED_WITH_WARNINGS",
         message=f"solver status: {solver_status}",
@@ -225,7 +287,23 @@ def optimize(problem: Problem, params: Params) -> Result:
         cash_after=round(cash_after, 2),
         sells=sorted(sells, key=lambda q: (q.ticker, q.lot_id)),
         buys=sorted(buys, key=lambda q: q.ticker),
+        est_trading_cost=round(traded * params.spread_bps / 1e4, 2),
     )
+
+
+def _top_up_whole_shares(bought: dict[int, float], wanted: np.ndarray, prices: np.ndarray, available: float,
+                         no_buy: np.ndarray) -> None:
+    """Spend the cash that rounding down freed: one share at a time of the name furthest below its target."""
+    spare = available - sum(q * prices[i] for i, q in bought.items())
+    for _ in range(10_000):
+        shortfall = {i: wanted[i] - bought.get(i, 0.0) * prices[i] for i in range(len(wanted))
+                     if wanted[i] > 0 and not no_buy[i] and prices[i] <= spare}
+        shortfall = {i: v for i, v in shortfall.items() if v > prices[i] / 2}   # only if it gets closer
+        if not shortfall:
+            return
+        i = max(shortfall, key=shortfall.get)
+        bought[i] = bought.get(i, 0.0) + 1.0
+        spare -= prices[i]
 
 
 @dataclass

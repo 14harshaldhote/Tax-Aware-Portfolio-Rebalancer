@@ -66,8 +66,8 @@ class BacktestServiceTest extends IntegrationTestBase {
 
     @Test
     void sameInputsAreServedFromRedis() {
-        Backtest first = service.run(portfolioId, 1.0, 21, 1_000_000);
-        Backtest second = service.run(portfolioId, 1.0, 21, 1_000_000);
+        Backtest first = service.run(portfolioId, 1.0, 21, 1_000_000, 5.0, "calendar");
+        Backtest second = service.run(portfolioId, 1.0, 21, 1_000_000, 5.0, "calendar");
 
         verify(quant, times(1)).backtest(any());
         assertThat(second).isEqualTo(first);
@@ -76,26 +76,26 @@ class BacktestServiceTest extends IntegrationTestBase {
 
     @Test
     void differentInputsAreSeparateEntries() {
-        service.run(portfolioId, 1.0, 21, 1_000_000);
-        service.run(portfolioId, 0.5, 21, 1_000_000);
+        service.run(portfolioId, 1.0, 21, 1_000_000, 5.0, "calendar");
+        service.run(portfolioId, 0.5, 21, 1_000_000, 5.0, "calendar");
 
         verify(quant, times(2)).backtest(any());
     }
 
     @Test
     void evictionForcesARecompute() {
-        service.run(portfolioId, 1.0, 21, 1_000_000);
+        service.run(portfolioId, 1.0, 21, 1_000_000, 5.0, "calendar");
         service.evictAll();
         clearInvocations(quant);
 
-        service.run(portfolioId, 1.0, 21, 1_000_000);
+        service.run(portfolioId, 1.0, 21, 1_000_000, 5.0, "calendar");
 
         verify(quant, times(1)).backtest(any());
     }
 
     @Test
     void aPricesLoadedEventOnTheStreamClearsTheCache() throws Exception {
-        service.run(portfolioId, 1.0, 21, 1_000_000);
+        service.run(portfolioId, 1.0, 21, 1_000_000, 5.0, "calendar");
         assertThat(redis.keys("rebalancer:backtest::*")).isNotEmpty();
 
         publisher.publish(Streams.PRICES_LOADED, Map.of("rows", 100, "last_date", "2026-11-27", "source", "test"));
@@ -109,7 +109,7 @@ class BacktestServiceTest extends IntegrationTestBase {
 
     @Test
     void unknownPortfolioIsNotCachedAndReturns404() throws Exception {
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.run(999_999, 1.0, 21, 1_000_000))
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.run(999_999, 1.0, 21, 1_000_000, 5.0, "calendar"))
                 .isInstanceOf(NotFoundException.class);
         assertThat(redis.keys("rebalancer:backtest::999999:*")).isEmpty();
     }
@@ -128,12 +128,12 @@ class BacktestServiceTest extends IntegrationTestBase {
         var year = new BacktestTaxYear(2025, new BigDecimal("-1000"), BigDecimal.ZERO, new BigDecimal("-370"));
         var naive = new BacktestStrategy("naive", new BigDecimal("1100000"), new BigDecimal("8000"),
                 new BigDecimal("1092000"), new BigDecimal("1000"), new BigDecimal("1091000"), 0.1, 0.003, 1.2, 900,
-                new BigDecimal("-2000"), List.of(year));
+                new BigDecimal("-2000"), List.of(year), new BigDecimal("900"), 25, BigDecimal.ZERO);
         var aware = new BacktestStrategy("tax_aware", new BigDecimal("1100000"), new BigDecimal("-5000"),
                 new BigDecimal("1105000"), new BigDecimal("9000"), new BigDecimal("1096000"), 0.1, 0.02, 2.0, 200,
-                new BigDecimal("-40000"), List.of(year));
+                new BigDecimal("-40000"), List.of(year), new BigDecimal("300"), 25, BigDecimal.ZERO);
         return new Backtest(id, LocalDate.of(2024, 11, 14), LocalDate.of(2026, 11, 27), 2.0, 25, 1.0, 0.13, naive,
                 aware, 0.0, 0.012, 0.003, "test", List.of(new BacktestPoint(LocalDate.of(2024, 11, 14),
-                new BigDecimal("1000000"), new BigDecimal("1000000"))));
+                new BigDecimal("1000000"), new BigDecimal("1000000"))), 0, 0, "calendar");
     }
 }

@@ -177,3 +177,47 @@ def price_history(conn: Connection, security_ids: list[int]) -> pd.DataFrame:
 
 def run_status(conn: Connection, run_id: int) -> str | None:
     return conn.execute(text("SELECT status FROM optimization_run WHERE id = :id"), {"id": run_id}).scalar_one_or_none()
+
+
+def benchmark_schedule(conn: Connection, benchmark_id: int) -> list[tuple[date, pd.Series]]:
+    """Every dated weight set of a benchmark, oldest first: its point-in-time membership."""
+    df = pd.read_sql(text("SELECT as_of, security_id, weight FROM benchmark_weight WHERE benchmark_id = :b"),
+                     conn, params={"b": benchmark_id})
+    return [(d, g.set_index("security_id")["weight"].astype(float)) for d, g in df.groupby("as_of", sort=True)]
+
+
+def delistings(conn: Connection) -> dict[int, date]:
+    rows = conn.execute(text("SELECT id, delisted_on FROM security WHERE delisted_on IS NOT NULL"))
+    return {r[0]: r[1] for r in rows}
+
+
+def exclusions(conn: Connection, portfolio_id: int) -> set[int]:
+    rows = conn.execute(text("SELECT security_id FROM portfolio_exclusion WHERE portfolio_id = :p"),
+                        {"p": portfolio_id})
+    return {r[0] for r in rows}
+
+
+def holdings_at(conn: Connection, portfolio_id: int, day: date) -> dict[int, float]:
+    """Shares held at the close of `day`: today's open lots with every later trade undone."""
+    rows = conn.execute(
+        text("""
+            SELECT security_id, SUM(qty) FROM (
+                SELECT security_id, open_qty AS qty FROM tax_lot WHERE portfolio_id = :p AND open_qty > 0
+                UNION ALL
+                SELECT security_id, CASE side WHEN 'BUY' THEN -quantity ELSE quantity END
+                FROM trade WHERE portfolio_id = :p AND trade_date > :d
+            ) t GROUP BY security_id HAVING SUM(qty) > 1e-9
+        """),
+        {"p": portfolio_id, "d": day},
+    )
+    return {r[0]: float(r[1]) for r in rows}
+
+
+def adj_closes_on(conn: Connection, day: date) -> dict[int, float]:
+    """Adjusted close for each security on the latest date at or before `day` (for period returns)."""
+    rows = conn.execute(
+        text("SELECT DISTINCT ON (security_id) security_id, adj_close FROM price_daily "
+             "WHERE price_date <= :d ORDER BY security_id, price_date DESC"),
+        {"d": day},
+    )
+    return {r[0]: float(r[1]) for r in rows}

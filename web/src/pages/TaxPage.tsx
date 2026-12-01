@@ -3,6 +3,7 @@ import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
 import type { CorporateAction, TaxYear } from '../api/types'
 import { Badge, ErrorBox, Loading, PageHeader, StatCard } from '../components/ui'
+import { CharityCard } from '../components/Analytics'
 import { money, pct, shares, signedMoney, tone } from '../format'
 
 const kindLabel: Record<CorporateAction['kind'], string> = {
@@ -132,6 +133,7 @@ export default function TaxPage() {
           </table>
         </div>
       </div>
+      <div className="mt-6"><CharityCard pid={pid} /></div>
     </>
   )
 }

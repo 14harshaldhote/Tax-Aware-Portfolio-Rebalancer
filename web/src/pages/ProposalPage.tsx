@@ -91,7 +91,11 @@ export default function ProposalPage() {
               hint={p.estTaxCost < 0 ? 'these trades lower this year’s tax' : 'tax owed on realised gains'}
             />
             <StatCard label="Losses harvested" value={signedMoney(p.harvestedLosses)} hint={`ST ${signedMoney(p.realizedShortTerm)} · LT ${signedMoney(p.realizedLongTerm)}`} />
-            <StatCard label="Turnover" value={pct(p.turnover, 1)} hint={`cash after ${money(p.cashAfter)}`} />
+            <StatCard
+              label="Turnover"
+              value={pct(p.turnover, 1)}
+              hint={`cash after ${money(p.cashAfter)}${p.estTradingCost ? ` · est. trading cost ${money(p.estTradingCost)}` : ''}`}
+            />
           </div>
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <div className="card overflow-x-auto p-0">

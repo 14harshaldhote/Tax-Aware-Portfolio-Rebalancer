@@ -10,13 +10,13 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from app import backtest, db, harvest, optimizer, problem, repository, risk
+from app import analytics, backtest, db, harvest, optimizer, problem, repository, risk
 
 LOOKBACK_DAYS = 252  # one year of trading days for covariance and correlation
 
 app = FastAPI(
     title="Rebalancer Quant Engine",
-    version="0.3.0",
+    version="0.4.0",
     description="Risk, tax-loss harvesting and optimisation. Internal service: called by the Spring API only.",
 )
 
@@ -205,6 +205,15 @@ class OptimizeRequest(PortfolioRequest):
     lambda_tax: float = Field(0.05, ge=0, description="Weight on tax cost versus tracking error squared")
     kappa: float | None = Field(None, ge=0, description="Turnover penalty per unit traded (default 0.0005)")
     gain_budget: float | None = Field(None, description="Cap on net realised gains in dollars")
+    spread_bps: float = Field(5.0, ge=0, le=500, description="One-way trading cost: half the bid-ask spread "
+                              "plus fees, in basis points of each dollar traded")
+    whole_shares: bool = Field(False, description="Round every trade to whole shares")
+    max_sector_active: float | None = Field(None, gt=0, le=1, description="Each sector within this many "
+                                            "points of its benchmark weight, e.g. 0.02")
+    cash_target: float = Field(0.0, ge=0, le=0.5, description="Share of the account to keep in cash")
+    risk_model: str = Field("ledoit_wolf", pattern="^(sample|ledoit_wolf|factor)$")
+    excluded_ids: list[int] = Field(default_factory=list, description="Extra names to avoid, on top of the "
+                                    "portfolio's saved exclusions")
     run_id: int | None = Field(None, description="If set, the result is saved to optimization_run")
 
 
@@ -243,6 +252,7 @@ class OptimizeResponse(BaseModel):
     cash_after: float
     sells: list[LotSaleOut]
     buys: list[BuyOut]
+    est_trading_cost: float = 0.0
 
 
 class FrontierRequest(PortfolioRequest):
@@ -288,9 +298,9 @@ class TransitionResponse(BaseModel):
     years: list[TransitionYearOut]
 
 
-def _build(conn, req: PortfolioRequest) -> optimizer.Problem:
+def _build(conn, req: PortfolioRequest, risk_model: str = "ledoit_wolf") -> optimizer.Problem:
     try:
-        return problem.build(conn, req.portfolio_id, req.as_of)
+        return problem.build(conn, req.portfolio_id, req.as_of, risk_model)
     except repository.NotFound as e:
         raise _not_found(e) from e
 
@@ -314,9 +324,9 @@ def run_optimization(req: OptimizeRequest, worker: str | None = None) -> Optimiz
     engine = db.get_engine()
     try:
         with db.snapshot() as conn:
-            prob = _build(conn, req)
-        kappa = req.kappa if req.kappa is not None else optimizer.Params.kappa
-        result = optimizer.optimize(prob, optimizer.Params(req.lambda_tax, kappa, req.gain_budget))
+            prob = _build(conn, req, req.risk_model)
+            excluded = repository.exclusions(conn, req.portfolio_id) | set(req.excluded_ids)
+        result = optimizer.optimize(prob, _params(req, excluded))
     except Exception as e:
         if req.run_id is not None:
             message = e.detail if isinstance(e, HTTPException) else str(e)
@@ -334,6 +344,19 @@ def run_optimization(req: OptimizeRequest, worker: str | None = None) -> Optimiz
         if not saved:
             raise RunNotOwned(req.run_id)
     return response
+
+
+def _params(req: OptimizeRequest, excluded: set[int]) -> optimizer.Params:
+    return optimizer.Params(
+        lambda_tax=req.lambda_tax,
+        kappa=req.kappa if req.kappa is not None else optimizer.Params.kappa,
+        gain_budget=req.gain_budget,
+        spread_bps=req.spread_bps,
+        whole_shares=req.whole_shares,
+        max_sector_active=req.max_sector_active,
+        excluded_ids=frozenset(excluded),
+        cash_target=req.cash_target,
+    )
 
 
 class RunNotOwned(Exception):
@@ -380,6 +403,10 @@ class BacktestRequest(BaseModel):
     initial_value: float = Field(1_000_000.0, gt=0)
     rebalance_days: int = Field(21, ge=5, le=252, description="Trading days between rebalances")
     lambda_tax: float = Field(1.0, ge=0, le=10)
+    spread_bps: float = Field(5.0, ge=0, le=500)
+    trigger: str = Field("calendar", pattern="^(calendar|threshold)$",
+                         description="threshold: the tax-aware book trades only when drift, tracking error, "
+                                     "idle cash or a harvestable loss is worth fixing")
 
 
 class TaxYearOut(BaseModel):
@@ -401,6 +428,9 @@ class StrategyOut(BaseModel):
     turnover: float
     trades: int
     harvested_losses: float
+    trading_costs: float
+    rebalances: int
+    delisting_gain: float
     years: list[TaxYearOut]
 
 
@@ -423,6 +453,9 @@ class BacktestResponse(BaseModel):
     pretax_difference: float
     tax_alpha: float
     tax_alpha_liquidated: float
+    reconstitutions: int
+    delistings: int
+    trigger: str
     assumption: str
     series: list[BacktestPoint] = Field(description="Pre-tax account value, weekly")
 
@@ -435,11 +468,20 @@ def run_backtest(req: BacktestRequest) -> BacktestResponse:
             info = repository.portfolio(conn, req.portfolio_id)
         except repository.NotFound as e:
             raise _not_found(e) from e
-        bench = repository.benchmark_weights(conn, info.benchmark_id)
-        prices = repository.price_history(conn, list(bench.index))
+        schedule = repository.benchmark_schedule(conn, info.benchmark_id)
+        delisted = repository.delistings(conn)
+        members = sorted(set().union(*(set(w.index) for _, w in schedule)))
+        prices = repository.price_history(conn, members)
         secs = repository.securities(conn)
+    if not schedule:
+        raise HTTPException(status_code=422, detail="The benchmark has no weights")
+    # Point in time: start from the oldest weight set, switch on each later as_of, and sell names on
+    # their delisting day, so companies that left the index still count (no survivorship bias).
+    bench = schedule[0][1]
     config = backtest.Config(initial_value=req.initial_value, rebalance_every=req.rebalance_days,
-                             lambda_tax=req.lambda_tax)
+                             lambda_tax=req.lambda_tax, spread_bps=req.spread_bps, trigger=req.trigger,
+                             constituents=schedule[1:],
+                             delisted={k: v for k, v in delisted.items() if k in members})
     try:
         r = backtest.run(prices, bench, secs, info.settings, config)
     except ValueError as e:
@@ -449,12 +491,160 @@ def run_backtest(req: BacktestRequest) -> BacktestResponse:
               if k % 5 == 0 or k == len(r.dates) - 1]
 
     def strategy(s: backtest.StrategyResult) -> StrategyOut:
-        return StrategyOut(**{k: v for k, v in asdict(s).items() if k != "values"})
+        return StrategyOut(**{k: v for k, v in asdict(s).items() if k not in ("values", "trade_log")})
 
     return BacktestResponse(
         portfolio_id=req.portfolio_id, start=r.start, end=r.end, years=r.years, rebalances=r.rebalances,
         lambda_tax=req.lambda_tax, benchmark_return=r.benchmark_return,
         naive=strategy(r.naive), tax_aware=strategy(r.tax_aware), pretax_difference=r.pretax_difference,
-        tax_alpha=r.tax_alpha, tax_alpha_liquidated=r.tax_alpha_liquidated, assumption=backtest.ASSUMPTION,
+        tax_alpha=r.tax_alpha, tax_alpha_liquidated=r.tax_alpha_liquidated, reconstitutions=r.reconstitutions,
+        delistings=r.delistings, trigger=req.trigger, assumption=backtest.ASSUMPTION,
         series=series,
     )
+
+
+# ---------------------------------------------------------------- analytics
+
+
+class RebalanceCheckRequest(PortfolioRequest):
+    te_limit: float = Field(0.015, gt=0)
+    drift_limit: float = Field(0.01, gt=0)
+    loss_floor: float = Field(1000.0, ge=0, description="Harvestable loss in dollars worth acting on")
+    cash_limit: float = Field(0.02, ge=0)
+
+
+class RebalanceCheckResponse(BaseModel):
+    portfolio_id: int
+    as_of: date
+    should_rebalance: bool
+    reasons: list[str]
+    tracking_error: float
+    max_drift: float
+    max_drift_ticker: str | None
+    harvestable_loss: float
+    cash_weight: float
+
+
+@app.post("/rebalance-check", response_model=RebalanceCheckResponse)
+def rebalance_check(req: RebalanceCheckRequest) -> RebalanceCheckResponse:
+    """Is a rebalance worth doing today? Threshold rules instead of a calendar."""
+    with db.snapshot() as conn:
+        prob = _build(conn, req)
+        excluded = repository.exclusions(conn, req.portfolio_id)
+        recent = set(repository.recent_buys(conn, req.portfolio_id, prob.as_of - timedelta(days=harvest.WASH_SALE_DAYS)))
+    ids = prob.security_ids
+    prices = dict(zip(ids, prob.prices))
+    held = pd.Series(0.0, index=ids)
+    for lot in prob.lots:
+        held[lot.security_id] += lot.open_qty * prices[lot.security_id]
+    total = float(held.sum()) + prob.cash
+    bench = pd.Series(prob.benchmark, index=ids).drop(list(excluded & set(ids)))
+    bench = bench / bench.sum()
+    cov = pd.DataFrame(prob.cov, index=ids, columns=ids)
+    keys = {prob.securities[s].wash_key for s in recent | prob.restricted_ids if s in prob.securities}
+    harvestable = [lot for lot in prob.lots if prob.securities[lot.security_id].wash_key not in keys]
+    c = analytics.rebalance_check(held / total, bench, cov, harvestable, prices, prob.cash / total,
+                                  prob.securities, prob.settings, req.te_limit, req.drift_limit, req.loss_floor,
+                                  req.cash_limit)
+    return RebalanceCheckResponse(portfolio_id=req.portfolio_id, as_of=prob.as_of, **asdict(c))
+
+
+class AttributionRequest(BaseModel):
+    portfolio_id: int
+    start: date
+    end: date | None = Field(None, description="Defaults to the latest price date")
+
+
+class SectorAttributionOut(BaseModel):
+    sector: str
+    portfolio_weight: float
+    benchmark_weight: float
+    portfolio_return: float
+    benchmark_return: float
+    allocation: float
+    selection: float
+    interaction: float
+
+
+class AttributionResponse(BaseModel):
+    portfolio_id: int
+    start: date
+    end: date
+    portfolio_return: float
+    benchmark_return: float
+    active_return: float
+    sectors: list[SectorAttributionOut]
+    assumption: str
+
+
+@app.post("/attribution", response_model=AttributionResponse)
+def attribution(req: AttributionRequest) -> AttributionResponse:
+    """Brinson-Fachler: split the period's active return into allocation, selection and interaction."""
+    with db.snapshot() as conn:
+        try:
+            info = repository.portfolio(conn, req.portfolio_id)
+            end = req.end or repository.latest_price_date(conn)
+        except repository.NotFound as e:
+            raise _not_found(e) from e
+        if req.start >= end:
+            raise HTTPException(status_code=422, detail="start must be before end")
+        shares = repository.holdings_at(conn, req.portfolio_id, req.start)
+        close = repository.prices_on(conn, req.start)
+        adj0, adj1 = repository.adj_closes_on(conn, req.start), repository.adj_closes_on(conn, end)
+        bench = repository.benchmark_weights(conn, info.benchmark_id)
+        secs = repository.securities(conn)
+    if not shares:
+        raise HTTPException(status_code=422, detail=f"The portfolio held no stocks on {req.start}")
+    values = pd.Series({s: q * close[s] for s, q in shares.items()})
+    weights = values / values.sum()
+    ids = sorted(set(weights.index) | set(bench.index))
+    returns = pd.Series({s: adj1[s] / adj0[s] - 1 for s in ids if s in adj0 and s in adj1})
+    a = analytics.brinson(weights, bench, returns, secs, req.start, end)
+    return AttributionResponse(
+        portfolio_id=req.portfolio_id, start=a.start, end=a.end, portfolio_return=a.portfolio_return,
+        benchmark_return=a.benchmark_return, active_return=a.active_return,
+        sectors=[SectorAttributionOut(**asdict(x)) for x in a.sectors],
+        assumption="Stock holdings at the start of the period (today's lots with later trades undone), held "
+                   "to the end; cash left out; today's benchmark weights.",
+    )
+
+
+class CharityRequest(PortfolioRequest):
+    amount: float = Field(..., gt=0, description="Dollars to give")
+
+
+class DonationLotOut(BaseModel):
+    lot_id: int
+    security_id: int
+    ticker: str
+    acquired_on: date
+    shares: float
+    market_value: float
+    unrealized_gain: float
+    tax_avoided: float
+
+
+class CharityResponse(BaseModel):
+    portfolio_id: int
+    as_of: date
+    target: float
+    donated_value: float
+    tax_avoided: float
+    lots: list[DonationLotOut]
+    note: str
+
+
+@app.post("/charity", response_model=CharityResponse)
+def charity(req: CharityRequest) -> CharityResponse:
+    """Which lots to give a charity in kind: long-term lots with the most gain per dollar."""
+    with db.snapshot() as conn:
+        try:
+            info = repository.portfolio(conn, req.portfolio_id)
+            as_of = req.as_of or repository.latest_price_date(conn)
+        except repository.NotFound as e:
+            raise _not_found(e) from e
+        plan = analytics.charity_plan(repository.open_lots(conn, req.portfolio_id), repository.prices_on(conn, as_of),
+                                      repository.securities(conn), info.settings, req.amount, as_of)
+    return CharityResponse(portfolio_id=req.portfolio_id, as_of=as_of, target=plan.target,
+                           donated_value=plan.donated_value, tax_avoided=plan.tax_avoided,
+                           lots=[DonationLotOut(**asdict(x)) for x in plan.lots], note=plan.note)

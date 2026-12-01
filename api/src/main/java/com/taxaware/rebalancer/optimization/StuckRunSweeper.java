@@ -85,6 +85,10 @@ public class StuckRunSweeper {
         JsonNode params = read((String) row.get("params"));
         m.put("kappa", text(params, "kappa"));
         m.put("gain_budget", text(params, "gain_budget"));
+        JsonNode options = params.get("options");
+        if (options != null && options.isObject()) {
+            m.put("options", options.toString());
+        }
         m.put("requeued", true);
         return m;
     }

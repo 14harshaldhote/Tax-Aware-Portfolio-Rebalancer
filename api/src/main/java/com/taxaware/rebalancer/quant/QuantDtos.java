@@ -1,5 +1,8 @@
 package com.taxaware.rebalancer.quant;
 
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -69,6 +72,17 @@ public final class QuantDtos {
                                   Double gainBudget, Long runId) {
     }
 
+    /**
+     * Trading constraints for a proposal; null fields take the engine's defaults (5 bp spread,
+     * fractional shares, no sector limit, no cash reserve, Ledoit-Wolf risk model).
+     */
+    public record TradeOptions(@DecimalMin("0") @DecimalMax("500") Double spreadBps, Boolean wholeShares,
+                               @DecimalMin("0.001") @DecimalMax("1") Double maxSectorActive,
+                               @DecimalMin("0") @DecimalMax("0.5") Double cashTarget,
+                               @Pattern(regexp = "sample|ledoit_wolf|factor") String riskModel,
+                               List<Long> excludedIds) {
+    }
+
     public record LotSale(long lotId, long securityId, String ticker, BigDecimal shares, BigDecimal price,
                           BigDecimal costBasis, BigDecimal realizedGain, String term) {
     }
@@ -81,7 +95,7 @@ public final class QuantDtos {
                                  double trackingErrorBefore, double trackingErrorAfter, BigDecimal estTaxCost,
                                  BigDecimal realizedShortTerm, BigDecimal realizedLongTerm,
                                  BigDecimal harvestedLosses, double turnover, BigDecimal cashAfter,
-                                 List<LotSale> sells, List<Buy> buys) {
+                                 List<LotSale> sells, List<Buy> buys, BigDecimal estTradingCost) {
     }
 
     public record FrontierRequest(long portfolioId, LocalDate asOf, List<Double> lambdas) {
@@ -106,7 +120,8 @@ public final class QuantDtos {
                                  List<TransitionYear> years) {
     }
 
-    public record BacktestRequest(long portfolioId, double initialValue, int rebalanceDays, double lambdaTax) {
+    public record BacktestRequest(long portfolioId, double initialValue, int rebalanceDays, double lambdaTax,
+                                  double spreadBps, String trigger) {
     }
 
     public record BacktestTaxYear(int year, BigDecimal realizedShortTerm, BigDecimal realizedLongTerm,
@@ -116,7 +131,8 @@ public final class QuantDtos {
     public record BacktestStrategy(String name, BigDecimal finalValue, BigDecimal taxesPaid, BigDecimal afterTaxValue,
                                    BigDecimal liquidationTax, BigDecimal afterTaxLiquidated, double totalReturn,
                                    double trackingError, double turnover, int trades, BigDecimal harvestedLosses,
-                                   List<BacktestTaxYear> years) {
+                                   List<BacktestTaxYear> years, BigDecimal tradingCosts, int rebalances,
+                                   BigDecimal delistingGain) {
     }
 
     public record BacktestPoint(LocalDate date, BigDecimal naive, BigDecimal taxAware) {
@@ -125,6 +141,36 @@ public final class QuantDtos {
     public record Backtest(long portfolioId, LocalDate start, LocalDate end, double years, int rebalances,
                            double lambdaTax, double benchmarkReturn, BacktestStrategy naive,
                            BacktestStrategy taxAware, double pretaxDifference, double taxAlpha,
-                           double taxAlphaLiquidated, String assumption, List<BacktestPoint> series) {
+                           double taxAlphaLiquidated, String assumption, List<BacktestPoint> series,
+                           int reconstitutions, int delistings, String trigger) {
+    }
+
+    public record RebalanceCheck(long portfolioId, LocalDate asOf, boolean shouldRebalance, List<String> reasons,
+                                 double trackingError, double maxDrift, String maxDriftTicker,
+                                 BigDecimal harvestableLoss, double cashWeight) {
+    }
+
+    public record AttributionRequest(long portfolioId, LocalDate start, LocalDate end) {
+    }
+
+    public record SectorAttribution(String sector, double portfolioWeight, double benchmarkWeight,
+                                    double portfolioReturn, double benchmarkReturn, double allocation,
+                                    double selection, double interaction) {
+    }
+
+    public record Attribution(long portfolioId, LocalDate start, LocalDate end, double portfolioReturn,
+                              double benchmarkReturn, double activeReturn, List<SectorAttribution> sectors,
+                              String assumption) {
+    }
+
+    public record CharityRequest(long portfolioId, LocalDate asOf, double amount) {
+    }
+
+    public record DonationLot(long lotId, long securityId, String ticker, LocalDate acquiredOn, BigDecimal shares,
+                              BigDecimal marketValue, BigDecimal unrealizedGain, BigDecimal taxAvoided) {
+    }
+
+    public record CharityPlan(long portfolioId, LocalDate asOf, BigDecimal target, BigDecimal donatedValue,
+                              BigDecimal taxAvoided, List<DonationLot> lots, String note) {
     }
 }

@@ -4,6 +4,7 @@ import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
 import type { Holding } from '../api/types'
 import { Badge, ErrorBox, Loading, PageHeader, StatCard, WeightBar } from '../components/ui'
+import { AttributionCard, RebalanceCheckCard } from '../components/Analytics'
 import { money, money2, pct, shares, signedMoney, tone } from '../format'
 
 export default function OverviewPage() {
@@ -35,6 +36,11 @@ export default function OverviewPage() {
           hint="annualised, vs benchmark"
         />
         <StatCard label="Open tax lots" value={s.openLots} hint={`ST ${pct(s.taxRateShortTerm, 0)} · LT ${pct(s.taxRateLongTerm, 0)}${s.accountNumber ? ` · account ${s.accountNumber}` : ''}`} />
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <RebalanceCheckCard pid={pid} />
+        <div className="lg:col-span-2"><AttributionCard pid={pid} /></div>
       </div>
 
       <div className="card mt-6 overflow-x-auto p-0">

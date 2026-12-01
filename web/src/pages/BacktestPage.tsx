@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
-import type { BacktestStrategy } from '../api/types'
+import type { BacktestStrategy, BacktestTrigger } from '../api/types'
 import { ErrorBox, Loading, PageHeader, StatCard } from '../components/ui'
 import { money, pct, signedMoney, tone } from '../format'
 
@@ -12,7 +12,8 @@ const LAMBDAS = [0.25, 0.5, 1, 2]
 export default function BacktestPage() {
   const pid = Number(useParams().pid)
   const [lambda, setLambda] = useState(1)
-  const bt = useAsync(() => api.backtest(pid, lambda), [pid, lambda])
+  const [trigger, setTrigger] = useState<BacktestTrigger>('calendar')
+  const bt = useAsync(() => api.backtest(pid, lambda, trigger), [pid, lambda, trigger])
 
   const b = bt.data
   const chart = b?.series.map((p) => ({
@@ -25,8 +26,20 @@ export default function BacktestPage() {
     <>
       <PageHeader
         title="Backtest: naive vs tax-aware"
-        subtitle="Both start from the same cash in the benchmark and rebalance monthly over the stored prices. Naive trims overweight names oldest lots first; tax-aware runs the optimizer."
+        subtitle="Both start from the same cash in the benchmark and rebalance monthly over the stored prices, paying a 5 bp spread. Naive trims overweight names oldest lots first; tax-aware runs the optimizer. The index is point in time: names that left it or delisted are sold, not quietly dropped."
         actions={
+          <div className="flex items-center gap-4">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            Tax-aware trades
+            <select
+              value={trigger}
+              onChange={(e) => setTrigger(e.target.value as BacktestTrigger)}
+              className="rounded-lg border border-slate-300 px-2 py-1.5"
+            >
+              <option value="calendar">monthly</option>
+              <option value="threshold">when worth it</option>
+            </select>
+          </label>
           <label className="flex items-center gap-2 text-sm font-medium">
             λ (tax weight)
             <select
@@ -37,6 +50,7 @@ export default function BacktestPage() {
               {LAMBDAS.map((l) => <option key={l} value={l}>{l}</option>)}
             </select>
           </label>
+          </div>
         }
       />
       {bt.error && <ErrorBox message={bt.error} onRetry={bt.reload} />}
@@ -64,7 +78,7 @@ export default function BacktestPage() {
             <StatCard
               label="Period"
               value={`${b.years.toFixed(1)} years`}
-              hint={`${b.start} to ${b.end} · ${b.rebalances} rebalances · index ${pct(b.benchmarkReturn, 1)}`}
+              hint={`${b.start} to ${b.end} · rebalances ${b.naive.rebalances} naive / ${b.taxAware.rebalances} tax-aware · index ${pct(b.benchmarkReturn, 1)}${b.reconstitutions || b.delistings ? ` · ${b.reconstitutions} index changes, ${b.delistings} delistings` : ''}`}
             />
           </div>
 
@@ -95,6 +109,7 @@ export default function BacktestPage() {
                   <th className="th text-right">Losses harvested</th>
                   <th className="th text-right">Tracking error</th>
                   <th className="th text-right">Turnover</th>
+                  <th className="th text-right">Trading costs</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -127,6 +142,7 @@ function StrategyRow({ label, s }: { label: string; s: BacktestStrategy }) {
       <td className="td text-right">{money(s.harvestedLosses)}</td>
       <td className="td text-right">{pct(s.trackingError)}</td>
       <td className="td text-right">{s.turnover.toFixed(2)}×</td>
+      <td className="td text-right">{money(s.tradingCosts ?? 0)}</td>
     </tr>
   )
 }
