@@ -117,7 +117,7 @@ tax alpha = (tax paid by naive − tax paid by tax-aware) / starting value / yea
 It is reported twice. **Before liquidation** counts only tax paid along the way. **After
 liquidation** pretends both books are sold on the last day. Harvesting mostly *defers* tax, because
 replacements are bought lower and their bigger gain shows up at the end. The second number is the
-honest one: on the seeded data it is about 1.1% a year against 4.5% before liquidation.
+honest one: on the seeded data it is about 0.9% a year against 4.3% before liquidation.
 
 Honesty rules built in:
 

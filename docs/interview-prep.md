@@ -16,8 +16,8 @@ For the guided demo, see [walkthrough.md](walkthrough.md). For the maths, see
 each account close to its index while selling losing tax lots to bank losses, without breaking
 the wash-sale rule. A Spring Boot service owns the ledger: lots, trades, approvals and the audit
 trail. A Python engine does the maths: covariance, harvest scans, and a convex optimiser that
-trades tracking error against tax lot by lot. The backtest shows about 4.5% a year of tax alpha
-before liquidation, but only about 1.1% after, because harvesting mostly defers tax. I report both
+trades tracking error against tax lot by lot. The backtest shows about 4.3% a year of tax alpha
+before liquidation, but only about 0.9% after, because harvesting mostly defers tax. I report both
 numbers."
 
 **In two minutes**, add three things:
@@ -91,7 +91,7 @@ the errors (it "finds" hedges that aren't real). Ledoit-Wolf blends the sample w
 target by the optimal amount. A 5-factor PCA model is also there. `risk.py`, ADR 0008.
 
 **Is your tax alpha real?**
-Partly. About 4.5% a year before liquidation and about 1.1% after. Harvested losses lower the
+Partly. About 4.3% a year before liquidation and about 0.9% after. Harvested losses lower the
 basis of the replacements, so much of the benefit is deferral: you pay later. Deferral still has
 value (time value, step-up at death, donating appreciated lots), but the honest headline is the
 after-liquidation number. `backtest.py`.

@@ -1,3 +1,4 @@
+import { labelSparse } from '../components/frontier'
 import { axisProps, tooltipProps } from '../chartTheme'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -35,11 +36,11 @@ export default function OptimizePage() {
     }
   }
 
-  const points = frontier.data?.points.map((p) => ({
+  const points = frontier.data && labelSparse(frontier.data.points.map((p) => ({
     te: +(p.trackingError * 100).toFixed(3),
     tax: Math.round(p.estTaxCost),
     label: `λ ${p.lambdaTax}`,
-  }))
+  })))
 
   return (
     <>
@@ -61,7 +62,7 @@ export default function OptimizePage() {
                   <YAxis {...axisProps} dataKey="tax" tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} label={{ value: 'Estimated tax', angle: -90, position: 'insideLeft', fill: '#8794a8', fontSize: 12 }} />
                   <Tooltip {...tooltipProps} formatter={(v: number, n: string) => (n === 'tax' ? money(v) : `${v}%`)} />
                   <Line type="monotone" dataKey="tax" stroke="#00a9c8" strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false}>
-                    <LabelList dataKey="label" position="top" fontSize={10} fill="#8794a8" />
+                    <LabelList dataKey="label" position="top" offset={10} fontSize={12} fill="#aab4c4" />
                   </Line>
                 </LineChart>
               </ResponsiveContainer>

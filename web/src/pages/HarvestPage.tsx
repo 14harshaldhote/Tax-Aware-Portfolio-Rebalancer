@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
-import { Badge, Chip, ErrorBox, Loading, PageHeader, StatCard } from '../components/ui'
-import { money, pct, signedMoney } from '../format'
+import { Badge, ErrorBox, Loading, PageHeader, StatCard } from '../components/ui'
+import { money, signedMoney } from '../format'
 
 export default function HarvestPage() {
   const pid = Number(useParams().pid)
@@ -34,7 +34,6 @@ export default function HarvestPage() {
     <>
       <PageHeader
         title="Tax-loss harvesting"
-        subtitle={<><Chip>Threshold {pct(d.thresholdPct, 0)}</Chip><Chip>As of {d.asOf}</Chip></>}
         actions={
           <button className="btn-primary" onClick={propose} disabled={busy}>
             {busy ? 'Optimising…' : 'Propose trades'}
@@ -43,7 +42,7 @@ export default function HarvestPage() {
       />
       {error && <ErrorBox message={error} />}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard label="Tax that can be saved" value={money(d.totalTaxSaved)} valueClass="text-emerald-700 glow-green" hint="excluding wash-sale blocked" />
+        <StatCard label="Tax that can be saved" value={money(d.totalTaxSaved)} valueClass="text-emerald-700 glow-green" />
         <StatCard label="Harvestable losses" value={signedMoney(d.totalHarvestableLoss)} valueClass="text-rose-600 glow-red" />
         <StatCard label="Opportunities" value={d.opportunities.length} hint={`${blocked} blocked by the wash-sale rule`} />
       </div>

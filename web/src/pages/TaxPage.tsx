@@ -35,19 +35,16 @@ export default function TaxPage() {
     <>
       <PageHeader
         title="Taxes"
-        subtitle={<>Household {s.household ?? ''}: {s.accounts.map((a) => (
-          <span key={a.id} className="mr-2">{a.name} <Badge tone={a.accountType === 'IRA' ? 'amber' : 'slate'}>{a.accountType}</Badge></span>
-        ))}</>}
       />
       {current && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label={`${current.year} estimated tax`} value={signedMoney(current.estimatedTax)}
             valueClass={tone(current.estimatedTax, true)} hint={`ST ${pct(s.rateShortTerm, 0)} · LT ${pct(s.rateLongTerm, 0)}`} />
-          <StatCard label="Offset against income" value={money(current.ordinaryIncomeOffset)} hint="net capital loss, up to $3,000 a year" />
+          <StatCard label="Offset against income" value={money(current.ordinaryIncomeOffset)} />
           <StatCard label="Loss carried forward" value={money(-(current.carryForwardShortTerm + current.carryForwardLongTerm))}
             hint={`ST ${money(-current.carryForwardShortTerm)} · LT ${money(-current.carryForwardLongTerm)}`} />
           <StatCard label="Deferred by wash sales" value={money(current.washSaleDeferred)}
-            hint={current.washSaleLostInIra > 0 ? `${money(current.washSaleLostInIra)} lost to IRA purchases` : 'added to the replacement lots’ basis'} />
+            hint={current.washSaleLostInIra > 0 ? `${money(current.washSaleLostInIra)} lost to IRA purchases` : null} />
         </div>
       )}
 

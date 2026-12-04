@@ -49,7 +49,7 @@ export default function ProposalPage() {
     <>
       <PageHeader
         title={`Proposal #${r.id}`}
-        subtitle={<>λ = {r.lambdaTax} · <Badge tone={r.status === 'APPROVED' ? 'green' : r.status === 'COMPLETED' || solving ? 'indigo' : 'red'}>{r.status}</Badge></>}
+        subtitle={<Badge tone={r.status === 'APPROVED' ? 'green' : r.status === 'COMPLETED' || solving ? 'indigo' : 'red'}>{r.status}</Badge>}
         actions={
           r.status === 'COMPLETED' && !mayDecide ? (
             <p className="max-w-xs text-right text-sm text-slate-500">
@@ -89,7 +89,6 @@ export default function ProposalPage() {
               label="Estimated tax"
               value={signedMoney(p.estTaxCost)}
               valueClass={tone(p.estTaxCost, true)}
-              hint={p.estTaxCost < 0 ? 'these trades lower this year’s tax' : 'tax owed on realised gains'}
             />
             <StatCard label="Losses harvested" value={signedMoney(p.harvestedLosses)} hint={`ST ${signedMoney(p.realizedShortTerm)} · LT ${signedMoney(p.realizedLongTerm)}`} />
             <StatCard

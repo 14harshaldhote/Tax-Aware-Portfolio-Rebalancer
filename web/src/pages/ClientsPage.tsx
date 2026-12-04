@@ -5,7 +5,7 @@ import { useAsync } from '../api/useAsync'
 import { AttentionPanel } from '../components/Attention'
 import ClientBookChart from '../components/charts/ClientBookChart'
 import Icon from '../components/Icon'
-import { Avatar, Badge, Chip, Delta, ErrorBox, Loading, PageHeader, Panel, StatCard } from '../components/ui'
+import { Avatar, Badge, Delta, ErrorBox, Loading, PageHeader, Panel, StatCard } from '../components/ui'
 import { money, moneyCompact, pct, rowTone, signedMoney, signedPct, tone } from '../format'
 
 export default function ClientsPage() {
@@ -29,7 +29,7 @@ export default function ClientsPage() {
 
   return (
     <>
-      <PageHeader title="Clients" subtitle={<><Chip>{list.length} households</Chip><Chip>{accounts.length} accounts</Chip></>} />
+      <PageHeader title="Clients" />
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard label="Assets under management" value={moneyCompact(aum)} valueClass="glow-cyan" icon={<Icon name="wallet" />}

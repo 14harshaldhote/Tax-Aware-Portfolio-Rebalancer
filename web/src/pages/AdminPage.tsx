@@ -4,7 +4,7 @@ import { getSession, type Role } from '../api/auth'
 import { useAsync } from '../api/useAsync'
 import type { AdminUser, AuditVerification } from '../api/types'
 import Icon from '../components/Icon'
-import { Avatar, Chip, ErrorBox, Loading, PageHeader, Panel, Segmented, StatCard } from '../components/ui'
+import { Avatar, ErrorBox, Loading, PageHeader, Panel, Segmented, StatCard } from '../components/ui'
 
 const ROLES: Role[] = ['CLIENT', 'ADVISOR', 'APPROVER', 'VIEWER', 'ADMIN']
 const PERMISSIONS = ['VIEW', 'TRADE', 'APPROVE', 'ADMINISTER'] as const
@@ -78,7 +78,7 @@ export default function AdminPage() {
 
   return (
     <>
-      <PageHeader title="Users & roles" subtitle={<><Chip>{all.length} users</Chip><Chip>{active} active</Chip></>} />
+      <PageHeader title="Users & roles" />
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard label="Users" value={all.length} icon={<Icon name="clients" />} hint={`${all.length - active} switched off`} />
