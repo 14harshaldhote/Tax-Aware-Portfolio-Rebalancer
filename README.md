@@ -1,296 +1,208 @@
 # Tax-Aware Portfolio Rebalancer
 
-Rebalances a direct-indexed equity portfolio while managing taxes: lot-level accounting
-(FIFO/HIFO), tax-loss harvesting with correlated replacements, wash-sale enforcement, and an
-optimizer that trades tracking error against tax cost. A backtest reports the tax alpha against a
-naive rebalancer.
+A web app that keeps an investor's stock portfolio close to a market index **while paying as little
+tax as possible**. It picks which shares to sell lot by lot, harvests losses to offset gains, follows
+the wash-sale rule, and shows in a backtest how much tax it saves compared with ordinary rebalancing.
 
-> Portfolio project. Tax rules are simplified (flat federal rates, no state tax, NIIT or AMT) and
-> prices are synthetic by default. Not investment or tax advice.
+![Portfolio overview](docs/screenshots/03-overview.png)
 
-**Docs:** [architecture](docs/architecture.md) · [quant methodology](docs/quant-methodology.md) ·
-[design decisions](docs/adr/README.md) · [operations runbook](docs/operations.md) ·
-[walkthrough and Q&A](docs/walkthrough.md)
+> Portfolio project. Tax rules are simplified (flat US federal rates, no state tax) and prices are
+> synthetic by default. Not investment or tax advice.
 
-## Architecture
+## The problem it solves
+
+Many wealthy investors don't buy an index fund. They own the index's stocks directly in their own
+account. This is called *direct indexing*. It lets them do something a fund can't: sell individual
+stocks at a loss to cut their tax bill.
+
+But every rebalance is a tax decision.
+
+- Selling a stock that has gone up realises a gain, and the investor pays tax on it.
+- Never selling lets the portfolio drift away from the index. This is called *tracking error*.
+- Selling at a loss saves tax, but buying the same stock back within 30 days cancels the saving
+  (the *wash-sale rule*).
+- The same stock bought at different times and prices is held as separate *tax lots*. Which lot
+  you sell changes the tax. Selling the high-cost lot first (HIFO) can turn a taxable gain into a loss.
+
+Doing this by hand across hundreds of lots and dozens of accounts is slow, and mistakes are costly.
+This app does it automatically, and a person still approves every trade.
+
+## What it does
+
+| Feature | What it means for the investor |
+| --- | --- |
+| **Lot-level accounting** | Every purchase is tracked as its own lot with its cost and date. Sales use FIFO or HIFO, and short-term and long-term gains are kept apart (they're taxed at different rates) |
+| **Tax-loss harvesting** | Finds positions down 5% or more, shows the tax each would save, and suggests a similar stock to buy instead, so the portfolio still tracks the index |
+| **Wash-sale protection** | Blocks or adjusts a loss sale when the same stock (or a near-identical one like GOOG/GOOGL) was bought within 30 days, across every account in the household |
+| **Tax-aware optimizer** | Suggests the trades that bring the portfolio back to the index for the least tax. One slider (λ) sets the balance between "track the index" and "avoid tax" |
+| **Proposals with approval** | The optimizer only *proposes* trades. A second person must approve before anything is booked (four-eyes rule) |
+| **Transition planner** | Moves a concentrated portfolio, such as a founder's stock, into the index over several years without realising more than a set amount of gains each year |
+| **Backtest** | Runs a tax-aware strategy and a naive one side by side over price history, and reports the tax saved (*tax alpha*) |
+| **Tax savings this year** | Each account shows the losses harvested so far this year, the tax they save at the account's rates, and net short- and long-term gains |
+| **Capital gains budget** | A yearly limit on realised gains per account, with a meter that turns amber at 80% and red past the limit |
+| **Needs attention** | One list across the whole book, worst first: proposals waiting for sign-off, accounts drifting from the index, losses worth harvesting, budgets nearly used and idle cash, each one click from the fix |
+| **Household view** | All of a family's accounts together: combined value, the split by account, one tax year netted across them, and wash sales between accounts |
+| **Pre-trade checklist** | Before approving, the approver sees each check passed or failed: a second person, no restricted buys, cash stays positive, gains within budget, tracking error falls |
+| **Tax summary** | Nets short-term and long-term gains and losses for the year, applies the $3,000 offset against income, and carries the rest forward |
+| **Audit trail** | Every sign-in, proposal, approval and trade is recorded in a tamper-evident log |
+| **Client book** | Every household and its accounts on one page, with a switcher to jump to any account |
+| **User administration** | An admin assigns roles, switches sign-ins on or off and sees what each role may do |
+
+## How it works
 
 ```
-React dashboard ──REST+JWT──▶ Spring Boot API (Java 21) ◀──internal REST──▶ Quant engine (FastAPI)
-                                   │  owns lots, trades,           │  covariance, tracking error,
-                                   │  wash-sale enforcement         │  harvest scan, optimizer
-                                   ▼                                ▼
-                              PostgreSQL (source of truth)     Redis (cache + Streams events)
+ Browser (React dashboard)
+        │  sign in, view, propose, approve
+        ▼
+ Spring Boot API (Java) ───── asks for the maths ────▶ Quant engine (Python)
+   owns lots, trades, approvals,                        risk model, harvest scan,
+   tax rules and the audit trail                        optimizer, backtest
+        │                                                      │
+        ▼                                                      ▼
+ PostgreSQL (all records)                      Redis (cache and a job queue)
 ```
 
-* **Spring owns the money.** Only the API changes lots and trades, in database transactions.
-* **Python owns the maths.** The quant engine reads prices and lots and writes only proposals.
-* **Events use Redis Streams** (instead of Kafka): Redis is already here for caching, and the
-  volume is a few hundred events a night.
+1. **Prices and holdings** are stored in PostgreSQL: 50 large US stocks, the benchmark index, and
+   each portfolio's tax lots.
+2. **The quant engine** works out how risky the portfolio is against the index (tracking error),
+   which losses can be harvested, and what to trade. The optimizer weighs *tracking error* against
+   *tax cost*, lot by lot.
+3. **An advisor asks for a proposal.** The request goes on a queue, a worker solves it in the
+   background, and the advisor sees the suggested sells (by lot) and buys.
+4. **A different person approves it.** Only then does the API book the trades, update the lots and
+   record everything in the audit trail.
 
-### Events and the worker
+## The benefit
 
-| Stream | From → to | Why |
+On the demo data, over two years, the tax-aware strategy against a naive rebalancer:
+
+| | Naive rebalancing | Tax-aware |
 | --- | --- | --- |
-| `optimization.requested` | API → quant worker | Proposals are asynchronous: the API stores a PENDING run, returns 202, and the worker solves it |
-| `optimization.completed` | worker → API | Logged with the run id; the dashboard polls the run |
-| `prices.eod.loaded` | price job → API | Clears the cached backtests, whose answer depends on prices |
-| `trades.executed` | API → anyone | Published after an approval commits (audit, notifications) |
+| Tax paid along the way | $46,381 | **−$18,797** (harvested losses offset gains elsewhere) |
+| Tax saved per year, as a share of the account | | **3.21% a year** |
+| Tax saved if both portfolios were sold at the end | | **0.38% a year** |
+| How closely it tracked the index (tracking error) | 0.30% | 1.49% |
 
-Each reader uses a consumer group, so a crashed worker's message is handed out again
-(`XAUTOCLAIM`) and several workers share the load (`docker compose up --scale quant-worker=3`).
-Handling is idempotent because delivery is at-least-once.
+Tax-loss harvesting mostly **defers** tax rather than removing it: the replacement shares are bought
+cheaper, so more tax is due if everything is sold later. That's why the "sold at the end" number is
+smaller. Deferring is still worth a lot, because the money stays invested and compounds, and lots
+passed on to heirs or given to charity may never be taxed at all. The app shows both numbers so the
+benefit isn't overstated.
 
-### Backtest and tax alpha
+For an advisory firm, the benefits are:
+- Hours of manual lot-picking become a few seconds of computing.
+- Wash-sale mistakes are caught before a trade, not after.
+- Every decision has a second approver and an audit record.
 
-`GET /api/v1/portfolios/{id}/backtest` starts two portfolios from the same cash in the benchmark
-and rebalances them monthly over the price history: a naive rebalancer (trims overweights FIFO,
-ignores tax) and the tax-aware optimizer. On the seeded data (2 years, λ = 1, 5 bp spread):
+## Screenshots
 
-| | Naive | Tax-aware |
-| --- | --- | --- |
-| Tax paid over the period | +$28,655 | −$62,723 (losses offset gains elsewhere) |
-| Tax if everything were sold at the end | $5,910 | $74,922 |
-| Realised tracking error | 0.25% | 2.43% |
+**Clients.** What needs attention across the book, worst first, next to every household's value split into cost and unrealised gain.
+![Clients](docs/screenshots/02-clients.png)
 
-Tax alpha is **4.49% a year before liquidation, 1.10% after**. The gap is the honest lesson:
-harvesting mostly *defers* tax, because replacements are bought at lower prices. Results are
-cached in Redis for 12 hours or until new prices load.
+**Overview.** Value, gain, return against the index and tracking error; this year's tax savings and the capital gains budget; performance and sector charts; holdings tinted green or red by gain.
+![Overview](docs/screenshots/03-overview.png)
 
-The backtest is survivorship-free: the benchmark is read point in time from `benchmark_weight.as_of`
-(both books trade to each new weight set on its date), and a security with `delisted_on` is sold on
-that day at its last price instead of quietly vanishing from history. Both books pay `spreadBps`
-(default 5 bp) on every dollar traded. `trigger=threshold` makes the tax-aware book trade only when
-something has changed since its last rebalance (a name drifted 2 points from the weights it chose,
-idle cash, or a new harvestable loss) instead of every month. On the seeded data it trades 36 times
-instead of 25, because losses appear between month-ends, and tax alpha after liquidation is 1.12%
-a year against 1.10% monthly (both with a 5 bp spread).
+**Household.** A family's accounts together: combined value, the split by account, each account's tracking error and budget, one netted tax year and wash sales between accounts.
+![Household](docs/screenshots/13-household.png)
 
-### Portfolio construction and analytics
+**Client switcher.** Search and jump to any account of any client.
+![Client switcher](docs/screenshots/04-switcher.png)
 
-| Feature | How it works | Where |
-| --- | --- | --- |
-| Trading costs | Each dollar traded costs `spread_bps` (half the bid-ask spread plus fees) in the objective, so the optimizer skips trades that don't pay for themselves; the proposal reports `estTradingCost`. | `optimizer.py` |
-| Whole shares | The QP works in dollars; with `wholeShares` every trade is rounded down to whole shares and leftover cash tops up the most underweight names one share at a time. | `optimizer._top_up_whole_shares` |
-| Sector limits | `maxSectorActive` keeps every sector within that many points of the index. If frozen lots make it impossible, it solves without the limit and says so in the message. | `optimizer.py` |
-| Exclusions (ESG) | `portfolio_exclusion` holds names a client won't own. They are never bought, the benchmark is renormalised without them, and existing positions are wound down as taxes allow. | `ExclusionController`, `V6__quant_upgrades.sql` |
-| Cash reserve | `cashTarget` keeps a share of the account in cash after trading. | `optimizer.py` |
-| Risk models | Ledoit-Wolf shrinkage (default: blends the noisy sample covariance toward a scaled identity by the optimal amount) or a 5-factor PCA model (common factors plus specific risk). The plain sample covariance is still available. | `risk.py` |
-| Rebalance trigger | `GET .../rebalance-check`: tracking error, the largest single-name drift, idle cash and harvestable losses against limits, with the reasons in words. Loss lots frozen by a recent purchase don't count. | `analytics.rebalance_check` |
-| Attribution | `GET .../attribution?start=`: Brinson-Fachler split of the period's active return into allocation (sector bets), selection (names within a sector) and interaction; the three add up to the active return exactly. Start holdings are rebuilt from today's lots by undoing later trades. | `analytics.brinson` |
-| Charitable giving | `GET .../charity?amount=`: which long-term lots to give in kind, most gain per dollar first. The charity gets the same value, the investor deducts market value, and the gain is never taxed. | `analytics.charity_plan` |
+**Tax-loss harvesting.** Losses that can be harvested, the tax each saves, wash-sale flags, and correlated replacement stocks.
+![Harvest](docs/screenshots/05-harvest.png)
 
-Proposal options travel with the run (`optimization_run.params.options`), so a run re-queued by the
-sweeper is solved with the same constraints.
+**Optimizer.** The curve shows how much tax each point of tracking error costs. Pick the balance with the slider, add trading constraints, and run.
+![Optimize](docs/screenshots/06-optimize.png)
 
-### Concurrency: two writers, two stores
+**Proposal.** The suggested sells (by lot) and buys with a pre-trade checklist, waiting for a second person to approve. Here tracking error falls from 7.86% to 3.48%, and the checklist flags that the gains would pass the account's yearly budget.
+![Proposal](docs/screenshots/07-proposal.png)
 
-Spring and the Python worker both write to Postgres, and Postgres and Redis can't share a
-transaction. What could go wrong, and what stops it:
+**Transition planner.** Moves a concentrated portfolio into the index over several years within a yearly gains budget.
+![Transition](docs/screenshots/08-transition.png)
 
-| Race | Guard |
-| --- | --- |
-| Two sells on one portfolio spend the same lots | Every trade locks the portfolio row (`SELECT ... FOR UPDATE`) |
-| Double-click approves a proposal twice | Approval locks the run row first; the second request sees `APPROVED` and is refused |
-| Two approvals deadlock | Locks are always taken in one order: run, then portfolio. Postgres gives up after 5 s (`lock_timeout`), answered as 409 |
-| A proposal is approved after the holdings changed | `portfolio.version` (JPA `@Version`) goes up on every trade. The worker stores the version it read. Approval compares the two under the portfolio lock and answers 409 if they differ |
-| Two workers get the same message (at-least-once delivery) | The worker claims the run with one conditional `UPDATE ... WHERE status = 'PENDING'`. Only one can match |
-| A slow worker overwrites a newer result | Results are written `WHERE claimed_by = me AND status = 'RUNNING'`; a worker that lost its claim writes nothing |
-| Spring overwrites the worker's result with stale fields | `@DynamicUpdate`: Hibernate writes only the columns Spring changed |
-| The optimizer reads lots after a trade but cash before it | The quant engine reads in one `REPEATABLE READ` read-only snapshot (MVCC: no locks, never blocks writers) |
-| Run committed in Postgres but its Redis message lost (crash between the two) | Transactional outbox: the message is written in the same transaction as the run and relayed to Redis afterwards. A sweeper still re-queues runs stuck in `PENDING` (2 min) or with a dead claim (5 min), and fails runs open for 30 min. `FOR UPDATE SKIP LOCKED` lets several API instances sweep and relay together |
-| Ten simultaneous cache misses run ten backtests | `@Cacheable(sync = true)`: one computes, the rest wait (per instance) |
+**Backtest.** Naive vs tax-aware over two years of prices: tax alpha before and after liquidation, and tax by year.
+![Backtest](docs/screenshots/09-backtest.png)
 
-### Scale and resilience
+**Taxes.** Year-by-year netting of short-term and long-term gains, wash-sale matches across the household's accounts, and a plan for giving shares to charity instead of cash.
+![Taxes](docs/screenshots/10-taxes.png)
 
-What changes when there are 50,000 accounts instead of three, several API instances, and
-dependencies that sometimes fail. More detail in [docs/scale.md](docs/scale.md); releases, backups
-and recovery are in [docs/deployment.md](docs/deployment.md), and talking points for interviews in
-[docs/interview-prep.md](docs/interview-prep.md).
+**Activity.** Buys in green, sells in red, with the reason for each trade, and the audit trail.
+![Activity](docs/screenshots/11-activity.png)
 
-| Concern | What it does | Where |
-| --- | --- | --- |
-| Events lost between Postgres and Redis | Transactional outbox: the event row commits with the change; a fast path publishes it right after commit, and a relay (every 2 s, `SKIP LOCKED`) sends anything missed. At least once, never zero | `Outbox`, `OutboxRelay`, `outbox_event` |
-| A message that fails every time | Parked on `<stream>.dlq` with the error instead of blocking the stream or vanishing. The worker parks after 5 deliveries. Admins list and replay them | `DeadLetters`, `worker.py`, `/api/v1/ops/dead-letters` |
-| The quant engine is down or slow | Resilience4j: one retry with backoff for connection refused and 502/503/504 (never for a read timeout); a circuit breaker opens at 50% failures over 20 calls and answers 503 at once for 30 s | `QuantResilience` |
-| Reviewing every account each night | 17:30 New York on weekdays: checks the price data first, walks portfolios by keyset pages, 4 at a time, skips ones with an open proposal, counts failures without stopping. Result in `batch_run` | `RebalanceReviewJob` |
-| Several API instances, one nightly job | ShedLock row lock in Postgres (database clock); the losers skip. The manual "run now" endpoint shares the lock | `SchedulingConfig` |
-| Long lists | API v2: offset pages with a total for portfolios; keyset cursors for trades (stable and fast at any depth). v1 is unchanged | `PortfolioV2Controller` |
-| The price table grows forever | `price_daily` partitioned by year (2000 to 2040 plus a default); same name, columns and key, so no query changed | `V8__partition_prices.sql` |
-| Read load | Optional read replica: `@Transactional(readOnly = true)` work goes to it, writes and locks to the primary | `ReadReplicaConfig` |
-| Trading on stale prices | NYSE calendar (holidays, weekend rules) on New York time: STALE, INCOMPLETE and suspect moves. The batch skips on bad data; solves warn or block (`PRICE_STALENESS_POLICY`) | `market_calendar.py`, `market_data.py` |
-| Seeing all of it | Prometheus metrics (latency histograms, outbox backlog, breaker state, solve time), a Grafana dashboard, and OpenTelemetry traces whose id travels through the stream to the worker's logs | `ops/`, `docker-compose.yml` |
+**Users and roles.** The permission matrix, role toggles per user, sign-in on/off, and a check that the audit chain is intact.
+![Users and roles](docs/screenshots/12-admin.png)
 
-### Tax rules
+**Sign in.** Five demo users, one per role.
+![Sign in](docs/screenshots/01-sign-in.png)
 
-| Rule | How it works | Where |
-| --- | --- | --- |
-| Wash sales, basis adjustment | A loss sale matched to a purchase of the same or a substantially identical security (GOOG/GOOGL) within 30 days before or after is not refused: the disallowed loss is added to the replacement shares' basis and the sold shares' holding period is tacked on. Matching is share for share, earliest first; a bigger replacement lot is split so only the replacement shares change. Each match is a `wash_sale_event` row (Form 8949 code W). `BLOCK` per portfolio keeps the old refuse-instead behaviour. | `WashSaleService` |
-| Households | The rule applies to the taxpayer, not the account: matching, the restricted list and trade locks cover every portfolio in the household. A replacement bought in an IRA has no basis to carry the loss into, so the loss is lost for good (`permanent`). | `WashSaleService`, `V5__tax_logic.sql` |
-| Netting and carryforward | Per household and year: short- and long-term results plus last year's carryforward, a loss on one side offsets a gain on the other, a net loss offsets up to $3,000 of ordinary income (short-term first), and the rest carries forward keeping its character. Recomputed from the first year each time, so a late wash-sale match flows through. IRA activity is excluded. | `CapitalLossNetting`, `TaxSummaryService` |
-| Corporate actions | Splits (shares x ratio, basis / ratio), cash dividends (cash in, counted as income), stock mergers (exchange, basis and holding period carry over, nothing realised) and spin-offs (the issuer's basis allocation moves to the new lots). Applied to every holder in one transaction, once per portfolio, bumping versions so stale proposals are refused. | `CorporateActionService` |
+## Installation
 
-The dashboard's Taxes tab shows the year-by-year netting, the wash-sale matches across accounts and the corporate actions.
+### What you need
 
-### Security and banking controls
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine with Compose)
+- [Git](https://git-scm.com/)
+- About 4 GB of free memory for the containers
 
-Sign-in is our own: no external identity provider. `POST /api/v1/auth/login` returns a 15-minute
-access token (JWT, HS256) and a 7-day refresh token. The JWT's `roles` claim carries the user's
-roles, so no request needs a lookup to know what the caller may do.
-
-| Role | View | Propose and trade | Approve or reject |
-| --- | --- | --- | --- |
-| CLIENT | yes | yes | no |
-| ADVISOR | yes | yes | no |
-| APPROVER | yes | no | yes, but not their own proposals |
-| VIEWER | yes | no | no |
-| ADMIN | yes | yes | yes, plus the audit-chain check |
-
-| Control | How it works | Where |
-| --- | --- | --- |
-| Scope | A user sees only portfolios they are a member of (`portfolio_member`); anything else is 404, so ids can't be probed. Staff are added to every new portfolio by a trigger. | `PortfolioAccessInterceptor` |
-| Permission | One interceptor maps each call to VIEW, TRADE or APPROVE and checks the roles. Missing permission is 403. | `PortfolioAccessInterceptor`, `Role` |
-| Maker-checker | Whoever proposed a rebalance can't approve or reject it. The service refuses with 403, and a `CHECK (decided_by <> created_by)` constraint refuses it again if anything gets past the code. | `OptimizationService`, `V4__banking_controls.sql` |
-| Audit trail | Every login, proposal, decision and trade writes an `audit_event` row in the same transaction as the action. Rows can't be updated or deleted (trigger), and each stores SHA-256(its content + previous hash), so an edit made with the trigger switched off breaks the chain. `GET /api/v1/admin/audit/verify` finds the first broken row. | `AuditService` |
-| Idempotency | Every POST from the dashboard carries an `Idempotency-Key`. A retry with the same key gets the first response back (`Idempotent-Replayed: true`) and nothing runs twice. Same key with a different body is 422; a retry while the first is still running is 409. | `IdempotencyFilter` |
-| Token refresh and revocation | Each refresh rotates the refresh token. Presenting an already-used one means it was copied, so the whole login is revoked. Logout revokes the refresh tokens and puts the access token's id on a Redis deny list until it expires. | `TokenService`, `SecurityConfig` |
-| Encrypted client data | The custodian account number is stored AES-256-GCM encrypted (random IV, auth tag) and only ever returned masked (`••••6789`). A database dump or backup alone reveals nothing. | `FieldCipher` |
-
-Set `JWT_SECRET` and `DATA_KEY` (32 bytes, base64) outside local use; in Azure both come from Key Vault.
-
-## Repository layout
-
-| Path | What |
-| --- | --- |
-| `api/` | Spring Boot 3 service. Flyway migrations in `src/main/resources/db/migration`. |
-| `quant/` | FastAPI quant engine, synthetic price generator, seed and price-fetch scripts. |
-| `web/` | React + TypeScript + Tailwind dashboard (Vite, Recharts, Vitest). |
-| `docker-compose.yml` | Postgres, Redis, API, quant engine, quant worker, dashboard, a one-shot seed job, and Prometheus, Grafana and Jaeger. |
-| `ops/` | Prometheus scrape config and the provisioned Grafana dashboard. |
-| `loadtest/` | k6 script: dashboard reads plus queued proposals, with latency thresholds. |
-| `azure-pipelines.yml` | Azure DevOps CI: JUnit, pytest and Vitest in parallel, then image builds. Mirrored in `.github/workflows/ci.yml`. |
-
-## Run it
+### Run it
 
 ```bash
+git clone https://github.com/14harshaldhote/Tax-Aware-Portfolio-Rebalancer.git
+cd Tax-Aware-Portfolio-Rebalancer
 docker compose up --build
 ```
 
-| URL | What |
-| --- | --- |
-| http://localhost:3000 | Dashboard (React) |
-| http://localhost:8080/swagger-ui.html | API docs (Spring) |
-| http://localhost:8080/api/v1/securities | The 50-stock universe |
-| http://localhost:8000/docs | Quant engine docs (FastAPI) |
-| http://localhost:8000/prices/summary | Loaded price history |
-| http://localhost:3001 | Grafana: the "Rebalancer overview" dashboard |
-| http://localhost:9090 | Prometheus |
-| http://localhost:16686 | Jaeger: traces from the API (search service `rebalancer-api`) |
+The first build takes a few minutes. When it's done, a one-off job loads three years of prices and
+two demo portfolios. Then open **http://localhost:3000**.
 
-Demo logins, all with password `demo1234` (one click each on the sign-in page; in Swagger, log in and press Authorize):
-`demo@` (client), `advisor@`, `approver@`, `viewer@` and `admin@rebalancer.local`. To see maker-checker,
-propose a rebalance as the client, then sign in as the approver to approve it.
+### Demo users
 
-### Fast boot
+All demo users have the password `demo1234`. The sign-in page fills each one in with one click.
 
-The API image starts in about 3.5 s instead of 6 s (measured on the same machine, Spring context only):
-
-| Step | What it saves |
-| --- | --- |
-| Spring AOT (`process-aot` in the build, `-Dspring.aot.enabled=true` at run) | Bean definitions are generated as plain code at build time, so startup skips classpath scanning and condition evaluation. |
-| Class data sharing (CDS) | A training run during `docker build` starts the context and dumps every loaded class into `app.jsa`. At run time the JVM maps that file instead of reading and verifying those classes again. This is the biggest win. |
-| Extracted jar | The fat jar is unpacked into `app.jar` + `lib/`; plain jars open faster than nested ones, and CDS needs them. |
-| Health checks every second while starting | Compose starts the dashboard and seed job as soon as the API answers, instead of up to 10 s later. |
-
-Without Docker, the same flags work on the extracted jar:
-
-```bash
-cd api && mvn -q package -DskipTests
-java -Djarmode=tools -jar target/rebalancer-api-0.1.0.jar extract --destination target/fast
-java -XX:ArchiveClassesAtExit=target/fast/app.jsa -Dspring.context.exit=onRefresh -jar target/fast/rebalancer-api-0.1.0.jar   # once
-java -XX:SharedArchiveFile=target/fast/app.jsa -Dspring.aot.enabled=true -jar target/fast/rebalancer-api-0.1.0.jar
-```
-
-The next step down would be a GraalVM native image (well under a second), at the cost of much longer
-builds and reflection configuration for Hibernate; not worth it for a service that starts once per deploy.
-
-### Without Docker for the apps
-
-```bash
-docker compose up -d postgres redis
-cd api && mvn spring-boot:run                       # creates the schema via Flyway
-cd quant && pip install -r requirements-dev.txt
-python -m scripts.seed                               # prices + demo portfolios
-uvicorn app.main:app --reload
-python -m app.worker                                 # solves queued proposals
-cd web && npm install && npm run dev               # http://localhost:5173, proxies /api to :8080
-```
-
-### Tests
-
-```bash
-cd api && mvn test        # JUnit 5 + Testcontainers (needs Docker)
-cd quant && pytest
-cd web && npm test        # Vitest + React Testing Library
-cd web && npm run e2e     # Playwright + axe against a running, seeded stack
-cd api && mvn -Pmutation test-compile pitest:mutationCoverage   # mutation testing on the tax and lot code
-k6 run loadtest/propose-and-read.js   # load test against a running stack (see the script header)
-```
-
-Beyond example tests there are property-based tests (jqwik, Hypothesis) on lot selection, loss
-netting, rounding, the optimizer's hard rules and the trading calendar. A contract test keeps the
-Spring DTOs and the engine's committed OpenAPI schema in step. End-to-end tests drive the
-maker-checker flow in a real browser with WCAG checks. See [docs/testing.md](docs/testing.md).
-
-### Code quality
-
-CI fails a pull request on any of these, and each runs locally with one command:
-
-| | Lint and style | Bugs and types | Coverage floor (today) |
-| --- | --- | --- | --- |
-| API | Checkstyle: imports, braces, naming, equals/hashCode (`checkstyle.xml`) | SpotBugs at max effort: null dereferences, leaks, bad format strings (`spotbugs-exclude.xml` explains each exclusion) | JaCoCo: 85% lines, 70% branches (88%, 72%) |
-| Quant | ruff lint (pyflakes, bugbear, pyupgrade, import order) and `ruff format` | mypy on `app/` | pytest-cov: 80% (84%) |
-| Web | ESLint with typescript-eslint and the React hooks rules | `tsc` strict | Vitest v8: 50% lines, 70% branches (55%, 75%) |
-
-```bash
-cd api && mvn verify                                    # tests + Checkstyle + SpotBugs + JaCoCo
-cd quant && ruff check . && ruff format --check . && mypy && pytest --cov
-cd web && npm run lint && npm run coverage
-```
-
-Floors sit just under the current numbers so coverage can only go up. Generated code (Spring AOT
-bean definitions, CGLIB proxies) is excluded from both SpotBugs and JaCoCo. `pre-commit install`
-runs the ruff and ESLint checks before each commit; `.editorconfig` keeps whitespace the same in
-every editor. Turning the tools on found and fixed three possible null unboxings (SpotBugs) and a
-dict annotated with the wrong key type in the backtest (mypy).
-
-## Data
-
-* **Universe:** 50 large US stocks across 9 sectors. The benchmark "Large Cap 50" is
-  cap-weighted from approximate market caps.
-* **Prices:** 3 years of synthetic daily closes from a factor model (market regimes + sector
-  factor + stock noise). Same-sector stocks are correlated, so replacements make sense; GOOG and
-  GOOGL move together so the wash-sale rule has a "substantially identical" pair. To use real
-  prices, run `python -m scripts.fetch_prices` on your machine (Stooq, free) and then
-  `python -m scripts.seed --force --csv-dir data/raw`.
-* **Demo portfolios:** *Core direct index* ($1M bought in three tranches, 153 lots, many with
-  harvestable losses, plus three recent buys to exercise the wash-sale rule) and *Legacy
-  concentrated* (five tech stocks with large embedded gains, for the transition feature).
-
-## Build log
-
-| Day | Branch | Scope |
+| User | Role | Can do |
 | --- | --- | --- |
-| 1 | `feature/day1-foundation` | Layout, Compose, schema, Spring + FastAPI skeletons, seed data |
-| 2 | `feature/day2-lot-accounting` | Lot ledger: holdings, lots, FIFO/HIFO selectors, transactional buy/sell with lot closures |
-| 3 | `feature/day3-quant-risk-harvest` | Covariance, tracking error, harvest scan with correlated replacements, wash-sale enforcement |
-| 4 | `feature/day4-optimizer` | Per-lot tax-aware QP (cvxpy), proposals and approval, frontier, multi-year transition plan |
-| 5 | `feature/day5-dashboard` | React dashboard: overview, lot drill-down, harvest, frontier, proposals and approval, transition planner |
-| 6 | `feature/day6-backtest-platform` | Backtest and tax alpha, Redis cache, Redis Streams worker, JWT sign-in, Azure DevOps and GitHub Actions CI |
-| | `feature/concurrency-locks` | Row locks with a fixed order, portfolio versions, atomic worker claims, stuck-run sweeper |
-| | `feature/banking-controls` | Roles in the JWT, maker-checker, hash-chained audit trail, idempotency keys, refresh and revocation, encrypted account number |
-| | `feature/tax-logic` | Wash-sale basis adjustment across households, holding-period tacking, ST/LT netting with the $3,000 offset and carryforward, corporate actions |
-| | `feature/quant-upgrades` | Trading costs, whole shares, sector limits, exclusions, cash reserve, Ledoit-Wolf and factor risk models, survivorship-free backtest with reconstitution and delistings, threshold trigger, Brinson attribution, charitable giving |
-| | `feature/code-quality` | Checkstyle, SpotBugs and JaCoCo floors; ruff, mypy and pytest-cov; ESLint and Vitest coverage; pre-commit and .editorconfig |
-| | `feature/scale` | Transactional outbox, dead-letter streams, circuit breaker and retry, nightly review batch with ShedLock, API v2 paging, partitioned prices, read-replica routing, market-data checks, Prometheus, Grafana and tracing |
-| | `feature/interview-prep` | Interview prep notes, deployment, backups and recovery (RPO/RTO, blue-green, expand/contract migrations); backtest numbers refreshed |
-| | `feature/testing-depth` | Property-based tests (jqwik, Hypothesis), mutation testing (PIT), API-engine contract tests, Playwright end-to-end and axe accessibility tests, React error boundary, Dependabot and Trivy image scan |
+| `demo@rebalancer.local` | Client | View, propose and trade their own portfolios |
+| `advisor@rebalancer.local` | Advisor | View, propose and trade for clients |
+| `approver@rebalancer.local` | Approver | Approve or reject proposals made by someone else |
+| `viewer@rebalancer.local` | Viewer | Read only |
+| `admin@rebalancer.local` | Admin | Everything, plus user and role administration and the audit-trail check |
+
+Three more clients (`chen@`, `okafor@` and `romero@rebalancer.local`, same password) own the other households in the client book.
+
+**Try the main flow:**
+1. Sign in as the advisor.
+2. Pick *Legacy concentrated*, open **Optimize** and press **Run optimizer**.
+3. Sign out, sign in as the approver, open the proposal and approve it.
+
+### Other addresses
+
+| Address | What |
+| --- | --- |
+| http://localhost:3000 | The dashboard |
+| http://localhost:8080/swagger-ui.html | API documentation (try the calls in the browser) |
+| http://localhost:8000/docs | Quant engine documentation |
+| http://localhost:3001 | Grafana monitoring dashboard |
+
+### Stop it
+
+```bash
+docker compose down        # stop
+docker compose down -v     # stop and delete the data, to start fresh next time
+```
+
+### Without Docker
+
+Running each service by hand (Java 21, Python 3.11+ and Node 20), and running the tests, are covered in the
+[developer guide](docs/developer-guide.md#running-it-in-more-detail).
+
+## Built with
+
+Java 21 and Spring Boot 3 · Python, FastAPI and cvxpy · React, TypeScript and Tailwind · PostgreSQL ·
+Redis · Docker · GitHub Actions and Azure Pipelines
+
+## Learn more
+
+- [Developer guide](docs/developer-guide.md): architecture, code layout, API, tax rules, security,
+  scaling, testing and code quality
+- [Quant methodology](docs/quant-methodology.md): the maths behind the optimizer, risk model and backtest
+- [Walkthrough](docs/walkthrough.md): a guided tour of the app
+- [Design decisions](docs/adr/README.md): why each technical choice was made

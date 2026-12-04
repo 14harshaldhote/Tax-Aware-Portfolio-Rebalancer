@@ -3,91 +3,169 @@ import { useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
 import type { Holding } from '../api/types'
-import { Badge, ErrorBox, Loading, PageHeader, StatCard, WeightBar } from '../components/ui'
+import { Badge, Chip, Delta, ErrorBox, Loading, PageHeader, Panel, Segmented, StatCard, WeightBar } from '../components/ui'
 import { AttributionCard, RebalanceCheckCard } from '../components/Analytics'
-import { money, money2, pct, shares, signedMoney, tone } from '../format'
+import { TaxYearPanel } from '../components/TaxYear'
+import GainLossChart from '../components/charts/GainLossChart'
+import PerformanceChart from '../components/charts/PerformanceChart'
+import SectorChart from '../components/charts/SectorChart'
+import { money, money2, moneyCompact, pct, rowTone, shares, signedMoney, signedPct, tone } from '../format'
+
+const RANGES = [
+  { value: 30, label: '1M' },
+  { value: 91, label: '3M' },
+  { value: 182, label: '6M' },
+  { value: 365, label: '1Y' },
+  { value: 1095, label: '3Y' },
+]
+
+function monthAgo(): string {
+  const d = new Date()
+  d.setMonth(d.getMonth() - 1)
+  return d.toISOString().slice(0, 10)
+}
 
 export default function OverviewPage() {
   const pid = Number(useParams().pid)
+  const [days, setDays] = useState(365)
   const summary = useAsync(() => api.portfolio(pid), [pid])
   const holdings = useAsync(() => api.holdings(pid), [pid])
   const risk = useAsync(() => api.risk(pid), [pid])
+  const history = useAsync(() => api.history(pid, days), [pid, days])
+  const sectors = useAsync(() => api.attribution(pid, monthAgo()), [pid])
   const [open, setOpen] = useState<number | null>(null)
 
   if (summary.error) return <ErrorBox message={summary.error} onRetry={summary.reload} />
   if (!summary.data) return <Loading />
   const s = summary.data
   const maxWeight = Math.max(0.01, ...(holdings.data ?? []).flatMap((h) => [h.weight, h.benchmarkWeight]))
+  const gainPct = s.costBasis > 0 ? s.unrealizedGain / s.costBasis : 0
+
+  const h = history.data ?? []
+  const first = h[0]
+  const last = h[h.length - 1]
+  const ret = first && last ? last.holdings / first.holdings - 1 : 0
+  const idxRet = first && last ? last.index / first.index - 1 : 0
+  const rangeLabel = RANGES.find((r) => r.value === days)?.label ?? ''
+
+  const movers = [...(holdings.data ?? [])]
+    .sort((a, b) => Math.abs(b.unrealizedGain) - Math.abs(a.unrealizedGain))
+    .slice(0, 8)
+    .sort((a, b) => b.unrealizedGain - a.unrealizedGain)
+    .map((x) => ({ label: x.ticker, value: x.unrealizedGain }))
 
   return (
     <>
-      <PageHeader title={s.name} subtitle={`Marked to close of ${s.asOf} · lot method ${s.lotMethod}`} />
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatCard label="Total value" value={money(s.totalValue)} hint={`${money(s.cash)} cash`} />
+      <PageHeader
+        title={s.name}
+        subtitle={<>
+          <Chip>As of {s.asOf}</Chip>
+          <Chip>{s.lotMethod}</Chip>
+          <Chip>ST {pct(s.taxRateShortTerm, 0)} · LT {pct(s.taxRateLongTerm, 0)}</Chip>
+          {s.accountNumber && <Chip>Account {s.accountNumber}</Chip>}
+        </>}
+      />
+
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <StatCard label="Total value" value={money(s.totalValue)} valueClass="glow-cyan"
+          hint={<>{money(s.cash)} cash · {s.openLots} open lots</>} />
         <StatCard
           label="Unrealised gain"
           value={signedMoney(s.unrealizedGain)}
-          valueClass={tone(s.unrealizedGain)}
-          hint={`cost basis ${money(s.costBasis)}`}
+          valueClass={`${tone(s.unrealizedGain)} ${s.unrealizedGain >= 0 ? 'glow-green' : 'glow-red'}`}
+          hint={<span className="flex items-center gap-2"><Delta value={gainPct}>{signedPct(gainPct, 1)}</Delta> on {money(s.costBasis)} basis</span>}
+        />
+        <StatCard
+          label={`Return, ${rangeLabel}`}
+          value={history.data ? signedPct(ret, 2) : '…'}
+          valueClass={tone(ret)}
+          hint={history.data ? <span className="flex items-center gap-2"><Delta value={ret - idxRet}>{signedPct(ret - idxRet, 2)}</Delta> vs index {signedPct(idxRet, 2)}</span> : null}
         />
         <StatCard
           label="Tracking error"
           value={risk.data ? pct(risk.data.trackingError) : '…'}
-          hint="annualised, vs benchmark"
+          valueClass={risk.data && risk.data.trackingError > 0.015 ? 'text-amber-600' : ''}
+          hint={risk.data && (risk.data.trackingError > 0.015 ? <Badge tone="amber">above 1.50% target</Badge> : <Badge tone="green">within 1.50% target</Badge>)}
         />
-        <StatCard label="Open tax lots" value={s.openLots} hint={`ST ${pct(s.taxRateShortTerm, 0)} · LT ${pct(s.taxRateLongTerm, 0)}${s.accountNumber ? ` · account ${s.accountNumber}` : ''}`} />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+      <div className="mt-5"><TaxYearPanel pid={pid} /></div>
+
+      <div className="mt-5 grid gap-5 xl:grid-cols-3">
+        <Panel title="Performance vs index" className="xl:col-span-2"
+          actions={<Segmented label="Chart range" value={days} options={RANGES} onChange={setDays} />}>
+          <div className="h-72">
+            {history.error ? <ErrorBox message={history.error} /> : h.length ? <PerformanceChart data={h} /> : <Loading />}
+          </div>
+        </Panel>
+        <Panel title="Sector weights">
+          <div className="h-72">
+            {sectors.error ? <ErrorBox message={sectors.error} /> : sectors.data ? <SectorChart sectors={sectors.data.sectors} /> : <Loading />}
+          </div>
+        </Panel>
+      </div>
+
+      <div className="mt-5 grid gap-5 xl:grid-cols-3">
         <RebalanceCheckCard pid={pid} />
-        <div className="lg:col-span-2"><AttributionCard pid={pid} /></div>
+        <Panel title="Largest unrealised gains and losses" className="xl:col-span-2">
+          <div className="h-64">{holdings.data ? <GainLossChart rows={movers} /> : <Loading />}</div>
+        </Panel>
       </div>
 
-      <div className="card mt-6 overflow-x-auto p-0">
-        <div className="flex items-center justify-between px-5 py-4">
-          <h2 className="font-semibold">Holdings</h2>
-          <span className="text-xs text-slate-500">bar = portfolio weight · tick = index weight · click a row for lots</span>
-        </div>
+      <div className="mt-5"><AttributionCard pid={pid} /></div>
+
+      <Panel title="Holdings" flush className="mt-5 overflow-hidden"
+        actions={holdings.data && <span className="text-xs text-slate-500">{holdings.data.length} positions · {moneyCompact(s.marketValue)}</span>}>
         {holdings.error && <ErrorBox message={holdings.error} />}
         {!holdings.data ? (
-          <Loading />
+          <div className="px-5"><Loading /></div>
         ) : (
-          <table className="min-w-full divide-y divide-slate-100">
-            <thead className="bg-slate-50">
-              <tr>
-                <th className="th">Ticker</th>
-                <th className="th">Sector</th>
-                <th className="th text-right">Value</th>
-                <th className="th">Weight vs index</th>
-                <th className="th text-right">Active</th>
-                <th className="th text-right">Unrealised</th>
-                <th className="th text-right">Lots</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {holdings.data.map((h) => (
-                <Fragment key={h.securityId}>
-                  <tr className="cursor-pointer hover:bg-slate-50" onClick={() => setOpen(open === h.securityId ? null : h.securityId)}>
-                    <td className="td font-medium">{h.ticker}</td>
-                    <td className="td text-slate-500">{h.sector}</td>
-                    <td className="td text-right">{money(h.marketValue)}</td>
-                    <td className="td">
-                      <div className="flex items-center gap-2">
-                        <WeightBar weight={h.weight} benchmark={h.benchmarkWeight} max={maxWeight} />
-                        <span className="text-xs text-slate-500">{pct(h.weight)}</span>
-                      </div>
-                    </td>
-                    <td className={`td text-right ${tone(h.activeWeight)}`}>{pct(h.activeWeight)}</td>
-                    <td className={`td text-right ${tone(h.unrealizedGain)}`}>{signedMoney(h.unrealizedGain)}</td>
-                    <td className="td text-right">{h.lots}</td>
-                  </tr>
-                  {open === h.securityId && <LotsRow pid={pid} holding={h} />}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto">
+            <table className="min-w-full">
+              <thead className="table-head">
+                <tr>
+                  <th className="th pl-5">Ticker</th>
+                  <th className="th">Sector</th>
+                  <th className="th text-right">Value</th>
+                  <th className="th">Weight vs index</th>
+                  <th className="th text-right">Active</th>
+                  <th className="th text-right">Unrealised</th>
+                  <th className="th text-right">Return</th>
+                  <th className="th pr-5 text-right">Lots</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.04]">
+                {holdings.data.map((x) => {
+                  const r = x.costBasis > 0 ? x.unrealizedGain / x.costBasis : 0
+                  return (
+                    <Fragment key={x.securityId}>
+                      <tr className={`cursor-pointer transition ${rowTone(x.unrealizedGain)}`} onClick={() => setOpen(open === x.securityId ? null : x.securityId)}>
+                        <td className="td pl-5">
+                          <div className="font-semibold text-slate-900">{x.ticker}</div>
+                          <div className="text-xs text-slate-500">{x.name}</div>
+                        </td>
+                        <td className="td text-slate-500">{x.sector}</td>
+                        <td className="td text-right font-medium">{money(x.marketValue)}</td>
+                        <td className="td">
+                          <div className="flex items-center gap-2">
+                            <WeightBar weight={x.weight} benchmark={x.benchmarkWeight} max={maxWeight} />
+                            <span className="text-xs text-slate-500">{pct(x.weight)}</span>
+                          </div>
+                        </td>
+                        <td className={`td text-right ${tone(x.activeWeight)}`}>{signedPct(x.activeWeight)}</td>
+                        <td className={`td text-right font-semibold ${tone(x.unrealizedGain)}`}>{signedMoney(x.unrealizedGain)}</td>
+                        <td className="td text-right"><Delta value={r}>{signedPct(r, 1)}</Delta></td>
+                        <td className="td pr-5 text-right text-slate-500">{x.lots}</td>
+                      </tr>
+                      {open === x.securityId && <LotsRow pid={pid} holding={x} />}
+                    </Fragment>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
-      </div>
+      </Panel>
     </>
   )
 }
@@ -96,7 +174,7 @@ function LotsRow({ pid, holding }: { pid: number; holding: Holding }) {
   const lots = useAsync(() => api.lots(pid, holding.securityId), [pid, holding.securityId])
   return (
     <tr>
-      <td colSpan={7} className="bg-slate-50 px-6 py-3">
+      <td colSpan={8} className="bg-black/20 px-6 py-3">
         {!lots.data ? (
           <Loading what="Loading lots" />
         ) : (
@@ -114,7 +192,7 @@ function LotsRow({ pid, holding }: { pid: number; holding: Holding }) {
             </thead>
             <tbody>
               {lots.data.map((l) => (
-                <tr key={l.lotId}>
+                <tr key={l.lotId} className={rowTone(l.unrealizedGain)}>
                   <td className="td text-slate-500">#{l.lotId}</td>
                   <td className="td">{l.acquiredOn} <span className="text-xs text-slate-400">({l.daysHeld}d)</span></td>
                   <td className="td"><Badge tone={l.term === 'LT' ? 'indigo' : 'amber'}>{l.term}</Badge></td>

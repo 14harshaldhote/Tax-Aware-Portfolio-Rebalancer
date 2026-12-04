@@ -406,3 +406,109 @@ export interface CorporateAction {
   basisAllocation: number | null
   portfolios: number
 }
+
+export interface ClientAccount {
+  id: number
+  name: string
+  accountType: 'TAXABLE' | 'IRA'
+  totalValue: number
+  unrealizedGain: number
+  costBasis: number
+  openLots: number
+}
+
+export interface Client {
+  householdId: number
+  name: string
+  segment: string | null
+  contactName: string | null
+  contactEmail: string
+  totalValue: number
+  unrealizedGain: number
+  costBasis: number
+  accounts: ClientAccount[]
+}
+
+export interface HistoryPoint {
+  date: string
+  holdings: number
+  index: number
+}
+
+export interface AdminUser {
+  id: number
+  email: string
+  fullName: string | null
+  roles: import('./auth').Role[]
+  active: boolean
+  lastLoginAt: string | null
+  createdAt: string
+  portfolios: number
+  household: string | null
+}
+
+export interface RoleInfo {
+  role: import('./auth').Role
+  permissions: ('VIEW' | 'TRADE' | 'APPROVE' | 'ADMINISTER')[]
+  description: string
+  users: number
+}
+
+export interface AuditVerification {
+  valid: boolean
+  checked: number
+  firstBrokenId: number | null
+}
+
+export interface TaxYtd {
+  year: number
+  shortTermGains: number
+  shortTermLosses: number
+  longTermGains: number
+  longTermLosses: number
+  netShortTerm: number
+  netLongTerm: number
+  netGains: number
+  lossesHarvested: number
+  estimatedTaxSaved: number
+  harvestingYield: number
+  gainBudget: number | null
+  budgetUsed: number | null
+  closures: number
+}
+
+export type AttentionSeverity = 'CRITICAL' | 'WARNING' | 'INFO'
+export type AttentionKind = 'APPROVAL' | 'TRACKING_ERROR' | 'HARVEST' | 'GAIN_BUDGET' | 'IDLE_CASH'
+
+export interface AttentionItem {
+  severity: AttentionSeverity
+  kind: AttentionKind
+  portfolioId: number
+  account: string
+  householdId: number
+  household: string
+  title: string
+  amount: number | null
+  ratio: number | null
+  link: string
+}
+
+export interface Attention {
+  items: AttentionItem[]
+  accountsChecked: number
+  accountsUnavailable: number
+}
+
+export interface PreTradeCheck {
+  id: 'FOUR_EYES' | 'RESTRICTED' | 'CASH' | 'BUDGET' | 'TRACKING' | 'PRICES'
+  label: string
+  passed: boolean
+  blocking: boolean
+  detail: string
+}
+
+export interface PreTrade {
+  runId: number
+  ready: boolean
+  checks: PreTradeCheck[]
+}

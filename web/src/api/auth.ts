@@ -13,6 +13,7 @@ export interface Session {
   refreshToken: string | null
   userId: number
   email: string
+  fullName?: string | null
   roles: Role[]
 }
 
@@ -58,3 +59,25 @@ export function hasRole(...roles: Role[]): boolean {
 export const canTrade = () => hasRole('CLIENT', 'ADVISOR', 'ADMIN')
 /** May this user approve or reject someone else's proposal? (APPROVER, ADMIN) */
 export const canApprove = () => hasRole('APPROVER', 'ADMIN')
+
+const LAST_PID = 'rebalancer.lastPortfolio'
+
+/** The portfolio last opened in this tab, so the sidebar can go back to it from the client book. */
+export function lastPortfolio(): number | null {
+  try {
+    const v = sessionStorage.getItem(LAST_PID)
+    return v ? Number(v) : null
+  } catch {
+    return null
+  }
+}
+
+export function rememberPortfolio(pid: number) {
+  try {
+    sessionStorage.setItem(LAST_PID, String(pid))
+  } catch {
+    /* storage blocked */
+  }
+}
+
+export const isStaff = () => hasRole('ADVISOR', 'APPROVER', 'VIEWER', 'ADMIN')

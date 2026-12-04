@@ -99,6 +99,11 @@ worker, Postgres and Redis, with the seed data loaded. Nothing is mocked.
 - **Maker-checker:** an advisor runs the optimizer, the worker solves it from the Redis stream,
   and the advisor is *not* offered the approve button. An approver signs in and approves it.
 - **Every main page** loads real data, with no uncaught browser errors and no error boundary showing.
+- **Pre-trade checks:** the maker sees the checklist blocked by the four-eyes rule; the approver
+  sees it ready.
+- **Clients and households:** the needs-attention list loads, a household page shows its accounts
+  and netted tax year, and an account shows its capital gains budget meter.
+- **Admin:** an admin switches clients and manages roles; other roles aren't offered the admin page.
 - **Sign-in** rejects a wrong password; a **viewer** can't make a proposal.
 - **Accessibility:** axe checks each page against WCAG 2.1 A and AA. Serious and critical problems
   fail the test, and minor ones are printed. The first run found green gain figures with too

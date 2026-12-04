@@ -91,6 +91,8 @@ network. The quant engine is not exposed to the browser.
 erDiagram
     household ||--o{ portfolio : groups
     app_user ||--o{ portfolio : owns
+    household ||--o| household_owner : "owned by"
+    app_user ||--o{ household_owner : owns
     app_user ||--o{ portfolio_member : "is a member"
     portfolio ||--o{ portfolio_member : has
     portfolio ||--o{ tax_lot : holds
@@ -111,6 +113,10 @@ erDiagram
     corporate_action ||--o{ corporate_action_application : "applied once per portfolio"
     optimization_run ||--o{ trade : "executed as"
 
+    portfolio {
+        varchar account_type "TAXABLE or IRA"
+        numeric gain_budget "yearly limit on net realised gains"
+    }
     tax_lot {
         date acquired_on
         date holding_since "tacked after a wash sale"
@@ -145,6 +151,10 @@ Migrations, in order:
 | `V4__banking_controls` | Roles, membership, audit chain, idempotency keys, refresh tokens, encrypted account number, four-eyes check |
 | `V5__tax_logic` | Households, account type, wash-sale policy and events, holding-period tacking, corporate actions |
 | `V6__quant_upgrades` | `security.delisted_on`, `portfolio_exclusion` |
+| `V7__scale` | Transactional outbox, ShedLock, batch-run log |
+| `V8__partition_prices` | `price_daily` partitioned by year |
+| `V9__clients_and_admin` | User full name, active flag and last sign-in; household segment and owner; three more demo clients |
+| `V10__gain_budget` | `portfolio.gain_budget`: a yearly limit on net realised gains |
 
 ## Concurrency in one table
 

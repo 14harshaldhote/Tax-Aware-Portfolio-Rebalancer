@@ -1,3 +1,4 @@
+import { axisProps, tooltipProps } from '../chartTheme'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CartesianGrid, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -44,15 +45,10 @@ export default function OptimizePage() {
     <>
       <PageHeader
         title="Tax-aware rebalancing"
-        subtitle="Minimise tracking error² + λ × tax cost. λ = 0 tracks the index whatever the tax; a larger λ avoids gains and harvests losses."
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="card lg:col-span-2">
-          <h2 className="font-semibold">Tax-efficient frontier</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Each point is one optimisation. Down and to the left is better; the curve shows what each basis point of
-            tracking error buys in tax.
-          </p>
+          <h2 className="card-title">Tax-efficient frontier</h2>
           {frontier.error && <ErrorBox message={frontier.error} onRetry={frontier.reload} />}
           {!points ? (
             <Loading what="Solving the frontier" />
@@ -60,12 +56,12 @@ export default function OptimizePage() {
             <div className="mt-4 h-80">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={points} margin={{ top: 16, right: 24, bottom: 24, left: 16 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="te" type="number" domain={['auto', 'auto']} unit="%" label={{ value: 'Tracking error after', position: 'insideBottom', offset: -12 }} />
-                  <YAxis dataKey="tax" tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} label={{ value: 'Estimated tax', angle: -90, position: 'insideLeft' }} />
-                  <Tooltip formatter={(v: number, n: string) => (n === 'tax' ? money(v) : `${v}%`)} />
-                  <Line type="monotone" dataKey="tax" stroke="#4f46e5" strokeWidth={2} dot={{ r: 4 }}>
-                    <LabelList dataKey="label" position="top" fontSize={10} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                  <XAxis {...axisProps} dataKey="te" type="number" domain={['auto', 'auto']} unit="%" label={{ value: 'Tracking error after', position: 'insideBottom', offset: -12, fill: '#8794a8', fontSize: 12 }} />
+                  <YAxis {...axisProps} dataKey="tax" tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} label={{ value: 'Estimated tax', angle: -90, position: 'insideLeft', fill: '#8794a8', fontSize: 12 }} />
+                  <Tooltip {...tooltipProps} formatter={(v: number, n: string) => (n === 'tax' ? money(v) : `${v}%`)} />
+                  <Line type="monotone" dataKey="tax" stroke="#00a9c8" strokeWidth={2} dot={{ r: 4 }} isAnimationActive={false}>
+                    <LabelList dataKey="label" position="top" fontSize={10} fill="#8794a8" />
                   </Line>
                 </LineChart>
               </ResponsiveContainer>
@@ -77,7 +73,7 @@ export default function OptimizePage() {
         </div>
 
         <div className="card">
-          <h2 className="font-semibold">Propose trades</h2>
+          <h2 className="card-title">Propose trades</h2>
           <label className="mt-4 block text-sm font-medium" htmlFor="lambda">Tax weight λ = {lambda}</label>
           <input
             id="lambda"
@@ -99,7 +95,7 @@ export default function OptimizePage() {
           {error && <div className="mt-3"><ErrorBox message={error} /></div>}
 
           <h3 className="mt-8 text-sm font-semibold">Recent proposals</h3>
-          <ul className="mt-2 divide-y divide-slate-100 text-sm">
+          <ul className="mt-2 divide-y divide-white/[0.04] text-sm">
             {runs.data?.slice(0, 8).map((r) => (
               <li key={r.id} className="flex items-center justify-between py-2">
                 <Link className="text-indigo-700 hover:underline" to={`/p/${pid}/runs/${r.id}`}>
@@ -188,11 +184,7 @@ function Exclusions({ pid }: { pid: number }) {
 
   return (
     <div className="card mt-6">
-      <h2 className="font-semibold">Exclusions</h2>
-      <p className="mt-1 text-sm text-slate-500">
-        Names this client won’t hold. The optimizer never buys them and tracks the index without them; existing
-        positions are wound down as taxes allow, not dumped.
-      </p>
+      <h2 className="card-title">Exclusions</h2>
       {list.error && <ErrorBox message={list.error} />}
       <div className="mt-3 flex flex-wrap gap-2">
         {list.data?.map((e) => (

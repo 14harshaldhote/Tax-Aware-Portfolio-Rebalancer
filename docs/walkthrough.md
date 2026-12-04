@@ -8,19 +8,25 @@ answer and where the answer lives in the code.
 1. **The problem (1 min).** A direct-indexing account holds the index stocks themselves, so it can
    sell individual losers to bank tax losses while staying close to the index. The hard part is
    doing that lot by lot without breaking the wash-sale rule or drifting from the index.
-2. **Sign in as `demo@rebalancer.local`** (password `demo1234`). The Overview shows holdings against
-   the index, tracking error, the rebalance check ("worth a look" and why) and attribution.
-3. **Harvest tab.** Lots down more than 5%, the tax each would save, correlated replacements, and
+2. **Sign in as `advisor@rebalancer.local`** (password `demo1234`) and open **Clients**. The
+   needs-attention list ranks what to do across the whole book: proposals waiting for sign-off,
+   accounts drifting from the index, losses worth harvesting, gains budgets nearly used and idle
+   cash. Click a household for all its accounts together, with one netted tax year.
+3. **Open an account's Overview.** Holdings against the index, tracking error, this year's tax
+   savings, the capital gains budget meter, the rebalance check and attribution.
+4. **Harvest tab.** Lots down more than 5%, the tax each would save, correlated replacements, and
    which are blocked by a recent purchase.
-4. **Optimize tab.** The frontier: each point is one solve, tracking error against tax. Pick λ,
+5. **Optimize tab.** The frontier: each point is one solve, tracking error against tax. Pick λ,
    set constraints (spread, sector limit, whole shares, risk model), and add an ESG exclusion.
    Run it. The proposal arrives a moment later from the worker.
-5. **Maker-checker.** The client can't approve their own proposal. Sign in as `approver@` and
-   approve it. The trades, lot closures and any wash-sale matches are written in one transaction.
-   The Activity tab shows the audit trail.
-6. **Taxes tab.** Netting across the household, the $3,000 offset, the carryforward, wash sales
+6. **Maker-checker.** The advisor can't approve their own proposal. Sign in as `approver@`: a
+   pre-trade checklist shows each control passed or failed (a second person, no restricted buys,
+   cash stays positive, gains within budget, tracking error falls). Approve it. The trades, lot
+   closures and any wash-sale matches are written in one transaction. The Activity tab shows the
+   audit trail.
+7. **Taxes tab.** Netting across the household, the $3,000 offset, the carryforward, wash sales
    across accounts (including one lost to an IRA), corporate actions, and the charity planner.
-7. **Backtest tab.** Naive against tax-aware. Tax alpha is about 4.5% a year before liquidation but
+8. **Backtest tab.** Naive against tax-aware. Tax alpha is about 4.5% a year before liquidation but
    about 1.1% after, because harvesting defers tax more than it saves it.
 
 ## Questions and where the answers are

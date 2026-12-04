@@ -52,13 +52,9 @@ export default function TaxPage() {
       )}
 
       <div className="card mt-6 overflow-x-auto p-0">
-        <h2 className="px-5 pt-4 font-semibold">Netting by year</h2>
-        <p className="px-5 text-sm text-slate-500">
-          Gains after wash-sale deferrals, taxable accounts only. A loss on one side offsets a gain on the other; a net loss
-          offsets up to $3,000 of income and the rest carries forward, keeping its short- or long-term character.
-        </p>
-        <table className="mt-2 min-w-full divide-y divide-slate-100">
-          <thead className="bg-slate-50">
+        <h2 className="px-5 pt-4 card-title">Netting by year</h2>
+        <table className="mt-2 min-w-full divide-y divide-white/[0.04]">
+          <thead className="table-head">
             <tr>
               <th className="th">Year</th><th className="th text-right">Short-term</th><th className="th text-right">Long-term</th>
               <th className="th text-right">Carried in</th><th className="th text-right">Net ST</th><th className="th text-right">Net LT</th>
@@ -66,7 +62,7 @@ export default function TaxPage() {
               <th className="th text-right">Dividends</th><th className="th text-right">Est. tax</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-white/[0.04]">
             {s.years.length === 0 && <tr><td className="td text-slate-500" colSpan={10}>No realised gains or income yet.</td></tr>}
             {s.years.map((y) => (
               <tr key={y.year}>
@@ -88,14 +84,13 @@ export default function TaxPage() {
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <div className="card overflow-x-auto p-0">
-          <h2 className="px-5 pt-4 font-semibold">Wash sales</h2>
-          <p className="px-5 text-sm text-slate-500">A loss matched to a purchase within 30 days in any household account.</p>
+          <h2 className="px-5 pt-4 card-title">Wash sales</h2>
           {washes.error && <ErrorBox message={washes.error} />}
-          <table className="mt-2 min-w-full divide-y divide-slate-100">
-            <thead className="bg-slate-50">
+          <table className="mt-2 min-w-full divide-y divide-white/[0.04]">
+            <thead className="table-head">
               <tr><th className="th">Sold</th><th className="th">Replaced in</th><th className="th text-right">Shares</th><th className="th text-right">Deferred</th></tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-white/[0.04]">
               {washes.data?.length === 0 && <tr><td className="td text-slate-500" colSpan={4}>None.</td></tr>}
               {washes.data?.map((w) => (
                 <tr key={w.id}>
@@ -112,14 +107,13 @@ export default function TaxPage() {
           </table>
         </div>
         <div className="card overflow-x-auto p-0">
-          <h2 className="px-5 pt-4 font-semibold">Corporate actions</h2>
-          <p className="px-5 text-sm text-slate-500">Applied to every holder’s lots on the ex-date.</p>
+          <h2 className="px-5 pt-4 card-title">Corporate actions</h2>
           {actions.error && <ErrorBox message={actions.error} />}
-          <table className="mt-2 min-w-full divide-y divide-slate-100">
-            <thead className="bg-slate-50">
+          <table className="mt-2 min-w-full divide-y divide-white/[0.04]">
+            <thead className="table-head">
               <tr><th className="th">Ex-date</th><th className="th">Security</th><th className="th">Action</th><th className="th text-right">Portfolios</th></tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-white/[0.04]">
               {actions.data?.length === 0 && <tr><td className="td text-slate-500" colSpan={4}>None.</td></tr>}
               {actions.data?.map((a) => (
                 <tr key={a.id}>

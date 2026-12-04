@@ -4,8 +4,9 @@ import { canApprove, getSession } from '../api/auth'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
 import type { ApprovalResult } from '../api/types'
+import Icon from '../components/Icon'
 import { Badge, ErrorBox, Loading, PageHeader, StatCard } from '../components/ui'
-import { money, money2, pct, shares, signedMoney, tone } from '../format'
+import { money, money2, pct, shares, signedMoney, tone, rowTone } from '../format'
 
 export default function ProposalPage() {
   const { pid, runId } = useParams()
@@ -97,19 +98,20 @@ export default function ProposalPage() {
               hint={`cash after ${money(p.cashAfter)}${p.estTradingCost ? ` · est. trading cost ${money(p.estTradingCost)}` : ''}`}
             />
           </div>
+          {r.status === 'COMPLETED' && <PreTradeChecklist runId={r.id} />}
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <div className="card overflow-x-auto p-0">
-              <h2 className="px-5 py-4 font-semibold">Sells ({p.sells.length}) by lot</h2>
-              <table className="min-w-full divide-y divide-slate-100">
-                <thead className="bg-slate-50">
+              <h2 className="px-5 py-4 card-title">Sells ({p.sells.length}) by lot</h2>
+              <table className="min-w-full divide-y divide-white/[0.04]">
+                <thead className="table-head">
                   <tr>
                     <th className="th">Ticker</th><th className="th">Lot</th><th className="th text-right">Shares</th>
                     <th className="th text-right">Basis</th><th className="th text-right">Gain</th><th className="th">Term</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-white/[0.04]">
                   {p.sells.map((s) => (
-                    <tr key={s.lotId}>
+                    <tr key={s.lotId} className={rowTone(s.realizedGain)}>
                       <td className="td font-medium">{s.ticker}</td>
                       <td className="td text-slate-500">#{s.lotId}</td>
                       <td className="td text-right">{shares(s.shares)}</td>
@@ -122,12 +124,12 @@ export default function ProposalPage() {
               </table>
             </div>
             <div className="card overflow-x-auto p-0">
-              <h2 className="px-5 py-4 font-semibold">Buys ({p.buys.length})</h2>
-              <table className="min-w-full divide-y divide-slate-100">
-                <thead className="bg-slate-50">
+              <h2 className="px-5 py-4 card-title">Buys ({p.buys.length})</h2>
+              <table className="min-w-full divide-y divide-white/[0.04]">
+                <thead className="table-head">
                   <tr><th className="th">Ticker</th><th className="th text-right">Shares</th><th className="th text-right">Price</th><th className="th text-right">Amount</th></tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-white/[0.04]">
                   {p.buys.map((b) => (
                     <tr key={b.securityId}>
                       <td className="td font-medium">{b.ticker}</td>
@@ -143,5 +145,42 @@ export default function ProposalPage() {
         </>
       )}
     </>
+  )
+}
+
+/** What an approver checks before signing off, each line passed or failed with the number behind it. */
+function PreTradeChecklist({ runId }: { runId: number }) {
+  const checks = useAsync(() => api.preTradeChecks(runId), [runId])
+  if (checks.error) return <div className="mt-6"><ErrorBox message={checks.error} /></div>
+  if (!checks.data) return <div className="card mt-6"><Loading what="Running pre-trade checks" /></div>
+  const c = checks.data
+  const failed = c.checks.filter((x) => !x.passed)
+  return (
+    <section className={`card mt-6 ${c.ready ? '' : 'border-rose-400/30'}`}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="card-title">Pre-trade checks</h2>
+        {c.ready
+          ? <Badge tone="green">{failed.length ? `Ready · ${failed.length} to note` : 'Ready to approve'}</Badge>
+          : <Badge tone="red">Blocked</Badge>}
+      </div>
+      <ul className="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+        {c.checks.map((x) => {
+          const cls = x.passed ? 'bg-emerald-400/10 text-emerald-600' : x.blocking ? 'bg-rose-400/10 text-rose-600' : 'bg-amber-400/10 text-amber-600'
+          return (
+            <li key={x.id} className="flex items-start gap-3">
+              <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${cls}`} aria-hidden>
+                {x.passed ? <Icon name="check" className="h-3.5 w-3.5" /> : x.blocking ? '×' : '!'}
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-slate-900">
+                  {x.label}<span className="sr-only">: {x.passed ? 'passed' : x.blocking ? 'failed, blocks approval' : 'warning'}</span>
+                </div>
+                <div className="text-xs text-slate-500">{x.detail}</div>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }

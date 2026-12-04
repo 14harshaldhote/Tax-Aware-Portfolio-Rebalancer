@@ -6,8 +6,11 @@ import { useAsync } from './api/useAsync'
 import Layout from './components/Layout'
 import { ErrorBox, Loading } from './components/ui'
 import ActivityPage from './pages/ActivityPage'
+import AdminPage from './pages/AdminPage'
+import ClientsPage from './pages/ClientsPage'
 import BacktestPage from './pages/BacktestPage'
 import HarvestPage from './pages/HarvestPage'
+import HouseholdPage from './pages/HouseholdPage'
 import LoginPage from './pages/LoginPage'
 import OptimizePage from './pages/OptimizePage'
 import OverviewPage from './pages/OverviewPage'
@@ -33,6 +36,11 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
+      <Route element={<RequireAuth><Layout /></RequireAuth>}>
+        <Route path="/clients" element={<ClientsPage />} />
+        <Route path="/clients/:householdId" element={<HouseholdPage />} />
+        <Route path="/admin" element={<AdminPage />} />
+      </Route>
       <Route path="/p/:pid" element={<RequireAuth><Layout /></RequireAuth>}>
         <Route index element={<Navigate to="overview" replace />} />
         <Route path="overview" element={<OverviewPage />} />
