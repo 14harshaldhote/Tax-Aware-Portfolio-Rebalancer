@@ -40,6 +40,9 @@ updates:
     ignore:
       - dependency-name: '*'
         update-types: [version-update:semver-major]
+      # cvxpy's solvers (osqp, qdldl) only ship wheels up to the Python CI uses, so stay on 3.11
+      - dependency-name: python
+        versions: ['>=3.12']
 
   - package-ecosystem: github-actions
     directory: /
