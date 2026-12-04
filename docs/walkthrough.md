@@ -26,8 +26,8 @@ answer and where the answer lives in the code.
    audit trail.
 7. **Taxes tab.** Netting across the household, the $3,000 offset, the carryforward, wash sales
    across accounts (including one lost to an IRA), corporate actions, and the charity planner.
-8. **Backtest tab.** Naive against tax-aware. Tax alpha is about 4.5% a year before liquidation but
-   about 1.1% after, because harvesting defers tax more than it saves it.
+8. **Backtest tab.** Naive against tax-aware. Tax alpha is about 4.3% a year before liquidation but
+   about 0.9% after, because harvesting defers tax more than it saves it.
 
 ## Questions and where the answers are
 

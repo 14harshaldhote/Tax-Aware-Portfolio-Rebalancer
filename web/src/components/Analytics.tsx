@@ -27,7 +27,7 @@ export function RebalanceCheckCard({ pid }: { pid: number }) {
           <dl className="mt-4 grid grid-cols-2 gap-2 text-xs text-slate-500">
             <div><dt className="inline">Tracking error</dt> <dd className="inline font-medium text-slate-900">{pct(c.trackingError)}</dd></div>
             <div><dt className="inline">Largest drift</dt> <dd className="inline font-medium text-slate-900">{c.maxDriftTicker ?? '–'} {pct(c.maxDrift)}</dd></div>
-            <div><dt className="inline">Harvestable</dt> <dd className="inline font-medium text-slate-900">{money(-c.harvestableLoss)}</dd></div>
+            <div><dt className="inline">Harvestable</dt> <dd className="inline font-medium text-slate-900">{money(c.harvestableLoss ? -c.harvestableLoss : 0)}</dd></div>
             <div><dt className="inline">Cash</dt> <dd className="inline font-medium text-slate-900">{pct(c.cashWeight, 1)}</dd></div>
           </dl>
         </>

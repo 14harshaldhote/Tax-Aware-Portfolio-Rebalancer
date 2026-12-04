@@ -43,11 +43,11 @@ ignores tax) and the tax-aware optimizer. On the seeded data (2 years, λ = 1, 5
 
 | | Naive | Tax-aware |
 | --- | --- | --- |
-| Tax paid over the period | +$46,381 | −$18,797 (losses offset gains elsewhere) |
-| Tax if everything were sold at the end | $31,890 | $89,453 |
-| Realised tracking error | 0.30% | 1.49% |
+| Tax paid over the period | +$28,655 | −$58,556 (losses offset gains elsewhere) |
+| Tax if everything were sold at the end | $5,910 | $75,307 |
+| Realised tracking error | 0.25% | 2.49% |
 
-Tax alpha is **3.21% a year before liquidation, 0.38% after**. (Prices are synthetic and generated
+Tax alpha is **4.29% a year before liquidation, 0.88% after**. (Prices are synthetic and generated
 for the two years up to the seed date, so the exact numbers change from one seed run to another.) The gap is the honest lesson:
 harvesting mostly *defers* tax, because replacements are bought at lower prices. Results are
 cached in Redis for 12 hours or until new prices load.

@@ -65,7 +65,7 @@ export default function LoginPage() {
             <path d="M0 100 C40 96 60 84 100 86 S160 72 200 76 S260 60 300 62 S360 48 400 46" fill="none" stroke="#7d8899" strokeWidth="1.5" strokeDasharray="4 4" />
           </svg>
           <dl className="mt-8 grid grid-cols-3 gap-4">
-            {[['3.21%', 'tax alpha a year'], ['30-day', 'wash-sale guard'], ['4-eyes', 'trade approval']].map(([v, l]) => (
+            {[['4.3%', 'tax alpha a year'], ['30-day', 'wash-sale guard'], ['4-eyes', 'trade approval']].map(([v, l]) => (
               <div key={l} className="rounded-xl border border-white/[0.06] bg-white/[0.03] p-4">
                 <dt className="text-xl font-semibold text-emerald-600 glow-green">{v}</dt>
                 <dd className="mt-1 text-xs text-slate-500">{l}</dd>

@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
 import type { Holding } from '../api/types'
-import { Badge, Chip, Delta, ErrorBox, Loading, PageHeader, Panel, Segmented, StatCard, WeightBar } from '../components/ui'
+import { Badge, Delta, ErrorBox, Loading, PageHeader, Panel, Segmented, StatCard, WeightBar } from '../components/ui'
 import { AttributionCard, RebalanceCheckCard } from '../components/Analytics'
 import { TaxYearPanel } from '../components/TaxYear'
 import GainLossChart from '../components/charts/GainLossChart'
@@ -58,12 +58,6 @@ export default function OverviewPage() {
     <>
       <PageHeader
         title={s.name}
-        subtitle={<>
-          <Chip>As of {s.asOf}</Chip>
-          <Chip>{s.lotMethod}</Chip>
-          <Chip>ST {pct(s.taxRateShortTerm, 0)} · LT {pct(s.taxRateLongTerm, 0)}</Chip>
-          {s.accountNumber && <Chip>Account {s.accountNumber}</Chip>}
-        </>}
       />
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">

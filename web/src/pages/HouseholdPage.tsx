@@ -5,7 +5,7 @@ import type { RebalanceCheck, TaxYtd } from '../api/types'
 import { AttentionPanel } from '../components/Attention'
 import { budgetTone } from '../components/budget'
 import Icon from '../components/Icon'
-import { Avatar, Badge, Chip, Delta, ErrorBox, Loading, PageHeader, Panel, StatCard } from '../components/ui'
+import { Avatar, Badge, Delta, ErrorBox, Loading, PageHeader, Panel, StatCard } from '../components/ui'
 import { chart } from '../chartTheme'
 import { money, moneyCompact, pct, rowTone, signedMoney, signedPct, tone } from '../format'
 
@@ -48,11 +48,6 @@ export default function HouseholdPage() {
       <PageHeader
         eyebrow={<Link to="/clients" className="hover:text-slate-700">Clients</Link>}
         title={<span className="flex items-center gap-3"><Avatar name={c.name} size="lg" />{c.name}</span>}
-        subtitle={<>
-          {c.segment && <Chip>{c.segment}</Chip>}
-          {c.contactName && <Chip>{c.contactName}</Chip>}
-          <Chip>{c.accounts.length} accounts</Chip>
-        </>}
       />
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
@@ -65,7 +60,7 @@ export default function HouseholdPage() {
           valueClass={saved > 0 ? 'text-emerald-600 glow-green' : ''} hint={`${money(harvested)} of losses harvested`} />
         <StatCard label="Household tax estimate" value={year ? signedMoney(year.estimatedTax) : '–'} icon={<Icon name="taxes" />}
           valueClass={year ? tone(year.estimatedTax, true) : ''}
-          hint={year ? `${year.year} · all taxable accounts netted together` : 'no realised gains yet'} />
+           />
       </div>
 
       <Panel title="Accounts" flush className="mt-5 overflow-hidden">

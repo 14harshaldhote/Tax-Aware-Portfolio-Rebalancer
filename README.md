@@ -9,6 +9,33 @@ the wash-sale rule, and shows in a backtest how much tax it saves compared with 
 > Portfolio project. Tax rules are simplified (flat US federal rates, no state tax) and prices are
 > synthetic by default. Not investment or tax advice.
 
+**4.3% a year** of tax saved against a naive rebalancer in the backtest · **every sell picked lot by lot** · **no trade booked without a second person's approval**
+
+## What makes it different
+
+Most portfolio tools stop at "what weights should I hold?". The tax bill is decided one level
+down, by **which lot** you sell, **when**, and **in which account**. That level is where this
+project works.
+
+| | Open-source optimisers (PyPortfolioOpt, Riskfolio-Lib, cvxportfolio) | Commercial direct-indexing platforms | This project |
+| --- | --- | --- | --- |
+| Optimises over | Portfolio weights | Tax lots | **Tax lots**, in one convex problem (cvxpy) |
+| Wash-sale rule | Not modelled | Yes | **Across every account in the household**, including the loss that is lost for good when an IRA buys it back |
+| Tax alpha reported | Not applicable | Usually before liquidation only | **Both**: before and after selling everything at the end, so deferral isn't sold as saving |
+| Trade controls | None | Yes, behind closed doors | **Four-eyes approval, tamper-evident audit chain, idempotent APIs**, all in the open |
+| Can you read the code? | Yes | No | **Yes** |
+
+What you can see working in the screenshots below:
+
+- **One slider, one trade-off.** λ sets how much tracking error you'll accept to avoid tax, and
+  the frontier chart shows what each step costs in dollars.
+- **A "needs attention" list for the whole book.** Proposals waiting for sign-off, accounts
+  drifting from the index, losses worth harvesting and gains budgets nearly used, worst first.
+- **A pre-trade checklist** that the approver sees before booking: second person, restricted
+  stocks, cash, gains budget, tracking error and stale prices.
+- **A transition planner** that moves a founder's concentrated stock into the index over several
+  years without breaking a yearly gains budget.
+
 ## The problem it solves
 
 Many wealthy investors don't buy an index fund. They own the index's stocks directly in their own
@@ -74,14 +101,14 @@ This app does it automatically, and a person still approves every trade.
 
 ## The benefit
 
-On the demo data, over two years, the tax-aware strategy against a naive rebalancer:
+On the demo data, over two years, the tax-aware strategy against a naive rebalancer (prices are synthetic, so the exact numbers shift a little with each seed):
 
 | | Naive rebalancing | Tax-aware |
 | --- | --- | --- |
-| Tax paid along the way | $46,381 | **−$18,797** (harvested losses offset gains elsewhere) |
-| Tax saved per year, as a share of the account | | **3.21% a year** |
-| Tax saved if both portfolios were sold at the end | | **0.38% a year** |
-| How closely it tracked the index (tracking error) | 0.30% | 1.49% |
+| Tax paid along the way | $28,655 | **−$58,556** (harvested losses offset gains elsewhere) |
+| Tax saved per year, as a share of the account | | **4.29% a year** |
+| Tax saved if both portfolios were sold at the end | | **0.88% a year** |
+| How closely it tracked the index (tracking error) | 0.25% | 2.49% |
 
 Tax-loss harvesting mostly **defers** tax rather than removing it: the replacement shares are bought
 cheaper, so more tax is due if everything is sold later. That's why the "sold at the end" number is
@@ -114,10 +141,10 @@ For an advisory firm, the benefits are:
 **Optimizer.** The curve shows how much tax each point of tracking error costs. Pick the balance with the slider, add trading constraints, and run.
 ![Optimize](docs/screenshots/06-optimize.png)
 
-**Proposal.** The suggested sells (by lot) and buys with a pre-trade checklist, waiting for a second person to approve. Here tracking error falls from 7.86% to 3.48%, and the checklist flags that the gains would pass the account's yearly budget.
+**Proposal.** The suggested sells (by lot) and buys with a pre-trade checklist, waiting for a second person to approve. Here tracking error falls from 6.82% to 3.61%, and the checklist flags that the gains would pass the account's yearly budget.
 ![Proposal](docs/screenshots/07-proposal.png)
 
-**Transition planner.** Moves a concentrated portfolio into the index over several years within a yearly gains budget.
+**Transition planner.** Moves a concentrated portfolio into the index over several years within a yearly gains budget, showing the gains realised and tracking error left each year.
 ![Transition](docs/screenshots/08-transition.png)
 
 **Backtest.** Naive vs tax-aware over two years of prices: tax alpha before and after liquidation, and tax by year.

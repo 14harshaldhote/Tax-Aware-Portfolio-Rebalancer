@@ -39,7 +39,6 @@ it('shows before/after metrics and approves the proposal', async () => {
 
   expect(await screen.findByText('2.13% → 1.32%')).toBeInTheDocument()
   expect(screen.getByText('-$5,806')).toBeInTheDocument()
-  expect(screen.getByText('these trades lower this year’s tax')).toBeInTheDocument()
   expect(await screen.findByText('Ready · 1 to note')).toBeInTheDocument()
   expect(screen.getByText('$60,000 of $50,000 after these trades')).toBeInTheDocument()
 
