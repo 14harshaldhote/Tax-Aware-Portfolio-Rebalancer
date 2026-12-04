@@ -34,7 +34,7 @@ Three more clients (`chen@`, `okafor@` and `romero@rebalancer.local`, same passw
 **Try the main flow:**
 1. Sign in as the advisor.
 2. Pick *Legacy concentrated*, open **Optimize** and press **Run optimizer**.
-3. Sign out, sign in as the approver, open the proposal and approve it.
+3. Sign out from the profile menu at the top right, sign in as the approver, open the proposal and approve it.
 
 ## Other addresses
 

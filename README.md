@@ -73,6 +73,7 @@ This app does it automatically, and a person still approves every trade.
 | **Tax summary** | Nets short-term and long-term gains and losses for the year, applies the $3,000 offset against income, and carries the rest forward |
 | **Audit trail** | Every sign-in, proposal, approval and trade is recorded in a tamper-evident log |
 | **Client book** | Every household and its accounts on one page, with a switcher to jump to any account |
+| **Profile menu** | The signed-in user's name and role at the top right of every page, with sign-out one click away |
 | **User administration** | An admin assigns roles, switches sign-ins on or off and sees what each role may do |
 
 ## How it works
@@ -153,11 +154,14 @@ For an advisory firm, the benefits are:
 **Taxes.** Year-by-year netting of short-term and long-term gains, wash-sale matches across the household's accounts, and a plan for giving shares to charity instead of cash.
 ![Taxes](docs/screenshots/10-taxes.png)
 
-**Activity.** Buys in green, sells in red, with the reason for each trade, and the audit trail.
+**Activity.** Buys in green, sells in red, with the reason for each trade.
 ![Activity](docs/screenshots/11-activity.png)
 
 **Users and roles.** The permission matrix, role toggles per user, sign-in on/off, and a check that the audit chain is intact.
 ![Users and roles](docs/screenshots/12-admin.png)
+
+**Profile menu.** The signed-in user and their role sit at the top right, with sign-out in the menu.
+![Profile menu](docs/screenshots/14-profile-menu.png)
 
 **Sign in.** Five demo users, one per role.
 ![Sign in](docs/screenshots/01-sign-in.png)
