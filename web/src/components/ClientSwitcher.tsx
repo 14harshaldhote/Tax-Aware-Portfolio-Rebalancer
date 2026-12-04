@@ -43,11 +43,11 @@ export default function ClientSwitcher({ clients, pid }: { clients: Client[]; pi
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label="Switch client or account"
         onClick={() => setOpen(!open)}
         className="flex min-w-[280px] items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] py-1.5 pl-1.5 pr-3 text-left transition hover:border-sky-400/40 hover:bg-white/[0.05]"
       >
-        <Avatar name={current?.client.name ?? 'All clients'} size="sm" />
+        <span aria-hidden="true"><Avatar name={current?.client.name ?? 'All clients'} size="sm" /></span>
+        <span className="sr-only">Switch client or account: </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold leading-tight">{current?.client.name ?? 'All clients'}</span>
           <span className="block truncate text-xs leading-tight text-slate-500">{current?.account.name ?? `${clients.length} clients`}</span>
