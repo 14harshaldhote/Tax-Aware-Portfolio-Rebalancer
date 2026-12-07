@@ -1,7 +1,7 @@
 fastapi>=0.165.0,<1
 uvicorn[standard]>=0.30
 sqlalchemy>=2.0,<3
-psycopg[binary]>=3.2,<4
+psycopg[binary]>=3.3.9,<4
 pydantic-settings>=2.16.3,<3
 numpy>=2.0,<3  # 2.5 dropped Python 3.11, which CI and the image use
 pandas>=3.1.2,<4
