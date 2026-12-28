@@ -191,6 +191,36 @@ services:
       api: { condition: service_healthy }
 
   # Loads prices and the demo portfolios once. Waits for the API so Flyway has created the schema.
+  # Encrypted backups (docs/operations.md, "Backups"): pg_dump over the internal TLS, encrypted with
+  # age to post-quantum recipients only. Run on a schedule with
+  #   docker compose --profile backup run --rm backup
+  # backup-drill makes a throwaway key, backs up, restores into a scratch database and compares.
+  backup: &backup
+    build: ./ops/backup
+    profiles: ["backup"]
+    environment:
+      PGHOST: postgres
+      PGUSER: rebalancer
+      PGPASSWORD: rebalancer
+      PGDATABASE: rebalancer
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /pki/ca.crt
+      PGCHANNELBINDING: disable
+      OPENSSL_CONF: /etc/rebalancer/openssl-internal.cnf
+      BACKUP_RECIPIENTS: ${BACKUP_RECIPIENTS:-}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./ops/tls/openssl-internal.cnf:/etc/rebalancer/openssl-internal.cnf:ro
+      - ./backup-keys:/etc/backup:ro      # recipients.txt: public keys only, never the identity
+      - backups:/backups
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: worker } }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  backup-drill:
+    <<: *backup
+    entrypoint: ["/usr/local/bin/drill.sh"]
+
   seed:
     build: ./quant
     command: ["python", "-m", "scripts.seed"]
@@ -230,5 +260,6 @@ services:
 
 volumes:
   pgdata18:
+  backups:
   signing-dev:
   pki:

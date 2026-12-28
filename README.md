@@ -81,6 +81,7 @@ This app does it automatically, and a person still approves every trade.
 | **Quantum-safe HTTPS** | The browser connects over TLS with the hybrid ML-KEM + X25519 key exchange, so traffic recorded today can't be decrypted by a quantum computer later. Older browsers still connect. The API, quant engine, database and Redis aren't reachable from outside |
 | **Post-quantum links inside** | The API, the quant engine, the worker, Postgres and Redis talk only over TLS 1.3 with ML-KEM and certificates signed with ML-DSA by the stack's own authority. A service without a certificate can't call the engine or reach Redis |
 | **Signed proposals and messages** | The quant engine signs every proposal it solves, and every service signs every message it puts on the queue, with ML-DSA. A proposal changed in the database can't be approved, and a fake or replayed message is set aside unhandled with an alert |
+| **Quantum-safe backups** | Database backups are encrypted with age to a post-quantum (ML-KEM-768 + X25519) key whose private half stays offline. A restore drill in CI proves each backup can be read back in full |
 | **Client book** | Every household and its accounts on one page, with a switcher to jump to any account |
 | **Profile menu** | The signed-in user's name and role at the top right of every page, with sign-out one click away |
 | **User administration** | An admin assigns roles, switches sign-ins on or off and sees what each role may do |
