@@ -20,6 +20,7 @@ import com.taxaware.rebalancer.quant.QuantDtos.TrackingError;
 import com.taxaware.rebalancer.quant.QuantDtos.TrackingErrorRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.TransitionPlan;
 import com.taxaware.rebalancer.quant.QuantDtos.TransitionRequest;
+import com.taxaware.rebalancer.pqtls.InternalTls;
 import com.taxaware.rebalancer.pqtls.PqTls;
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -27,7 +28,6 @@ import java.time.Duration;
 import java.util.Map;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLSocketFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -53,9 +53,9 @@ public class QuantClient {
     @Autowired
     public QuantClient(RestClient.Builder builder, QuantJson json, QuantResilience resilience,
                        @Value("${quant.base-url}") String baseUrl, @Value("${quant.timeout:30s}") Duration timeout,
-                       ObjectProvider<PqTls> internalTls) {
+                       InternalTls internalTls) {
         this.resilience = resilience;
-        ClientHttpRequestFactory factory = requestFactory(internalTls.getIfAvailable(), baseUrl, timeout);
+        ClientHttpRequestFactory factory = requestFactory(internalTls.orNull(), baseUrl, timeout);
         this.http = snakeCase(builder, json.mapper()).baseUrl(baseUrl).requestFactory(factory).build();
     }
 
