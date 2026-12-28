@@ -1,15 +1,73 @@
 # Tax-Aware Portfolio Rebalancer
 
-A web app that keeps an investor's stock portfolio close to a market index **while paying as little
-tax as possible**. It picks which shares to sell lot by lot, harvests losses to offset gains, follows
-the wash-sale rule, and shows in a backtest how much tax it saves compared with ordinary rebalancing.
+**Two people can make the same trade on the same day and get very different tax bills.** The
+difference is which shares they sold. This app makes that choice for you, lot by lot, keeps the
+portfolio close to its index, and makes sure no trade goes through without a second person
+approving it. It is also built for a world with quantum computers: its records, links and backups
+are protected with the new post-quantum standards.
 
 ![Portfolio overview](docs/screenshots/03-overview.png)
 
-> Portfolio project. Tax rules are simplified (flat US federal rates, no state tax) and prices are
-> synthetic by default. Not investment or tax advice.
+> Portfolio project, MIT licensed. Tax rules are simplified (flat US federal rates, no state tax) and
+> prices are synthetic by default. Not investment or tax advice.
 
-**4.3% a year** of tax saved against a naive rebalancer in the backtest · **every sell picked lot by lot** · **no trade booked without a second person's approval**
+**4.3% a year** of tax saved against a naive rebalancer in the backtest · **every sell picked lot by lot** · **no trade booked without a second person's approval** · **quantum-safe from the browser to the backups**
+
+## The same trade, two tax bills
+
+Say you bought 10 shares of a company at $100 in 2021, and 10 more at $180 in 2024. Today it trades
+at $150, and you need to sell 10 shares.
+
+| You sell | What the tax office sees |
+| --- | --- |
+| The 2021 shares (oldest first, the usual default) | A **$500 gain**, and tax to pay on it |
+| The 2024 shares (highest cost first) | A **$300 loss**, which lowers your tax |
+
+Same stock, same day, same number of shares. One choice, an $800 swing in what you report. Now
+picture this across 50 stocks, hundreds of lots, several family accounts and a market that moves
+every day. Nobody does that well by hand. This app does it in seconds, and shows its working.
+
+## Things most investors never hear about
+
+These rules decide real money every year. Most people only learn them from an unexpected tax bill.
+
+- **The 61-day trap.** Sell at a loss and buy the same stock back within 30 days before *or* after,
+  and the loss doesn't count yet (the *wash-sale rule*). It counts if your spouse buys it too, in
+  their own account.
+- **The IRA black hole.** If the buy-back happens inside an IRA, the loss isn't just delayed, it is
+  gone for good. The app watches every account in the household for exactly this.
+- **GOOG and GOOGL are the "same" stock.** Two share classes of one company count as substantially
+  identical, so swapping one for the other doesn't dodge the rule. The app knows these pairs.
+- **One day can nearly halve the tax.** Gains on shares held a year or less are taxed like salary,
+  up to 37% federally. Hold one day longer than a year and the top rate drops to 20%. The app keeps
+  short-term and long-term apart and knows which lot crosses the line when.
+- **$3,000 a year, unchanged since 1978.** A net loss can offset only $3,000 of ordinary income each
+  year. The rest carries forward, keeping its short- or long-term character. The app tracks the
+  carryforward year by year.
+- **Harvesting mostly delays tax, it rarely removes it.** The replacement shares are cheaper, so more
+  tax is due if you sell everything later. Delay is still worth a lot, because the money keeps
+  compounding, and shares left to heirs or given to charity may never be taxed. The app reports both
+  numbers so the saving is never oversold.
+
+## Why a tax app needs to be quantum-safe
+
+Tax records live a very long time. A share bought today may be sold in 30 years, and its purchase
+price has to be provable until a few years after that sale is filed. That is longer than today's
+encryption is expected to last.
+
+- **"Record now, decrypt later."** Someone can copy encrypted traffic today and simply wait for a
+  quantum computer to unlock it. Account numbers, holdings and trades sent today could be readable years
+  from now.
+- **Forged history.** A large quantum computer could forge today's RSA and elliptic-curve
+  signatures. Then a "signed" trade record from 2026 proves nothing in 2040.
+- **The deadline is set.** NIST published the post-quantum standards in 2024 (ML-KEM for key
+  exchange, ML-DSA for signatures). Its transition plan marks RSA and elliptic-curve cryptography as
+  deprecated after 2030 and disallowed after 2035.
+
+So this app uses those standards everywhere it matters. HTTPS uses a *hybrid* key exchange
+(X25519 + ML-KEM-768): an attacker would have to break both the classical and the post-quantum part,
+so it is never weaker than what browsers use today. Recent Chrome, Edge and Firefox already speak it,
+and older browsers still connect.
 
 ## What makes it different
 
@@ -25,42 +83,6 @@ project works.
 | Trade controls | None | Yes, behind closed doors | **Four-eyes approval, tamper-evident audit chain, idempotent APIs**, all in the open |
 | Ready for quantum computers | No | Rarely said | **Quantum-safe end to end:** ML-KEM HTTPS and links inside the stack, ML-DSA signed records, proposals and messages, post-quantum encrypted backups and signed image SBOMs |
 | Can you read the code? | Yes | No | **Yes** |
-
-What you can see working in the screenshots below:
-
-- **One slider, one trade-off.** λ sets how much tracking error you'll accept to avoid tax, and
-  the frontier chart shows what each step costs in dollars.
-- **A "needs attention" list for the whole book.** Proposals waiting for sign-off, accounts
-  drifting from the index, losses worth harvesting and gains budgets nearly used, worst first.
-- **A pre-trade checklist** that the approver sees before booking: second person, restricted
-  stocks, cash, gains budget, tracking error and stale prices.
-- **A transition planner** that moves a founder's concentrated stock into the index over several
-  years without breaking a yearly gains budget.
-- **Records nobody can quietly change.** Every booked trade, every approval, each finished year's
-  tax statement and a nightly audit checkpoint is signed with ML-DSA, the post-quantum signature
-  standard. If anyone edits a price, a lot or an approver in the database, the tax report and the
-  download stop and an alert fires.
-- **Quantum-safe inside too.** Every link between the services uses post-quantum TLS, the quant
-  engine signs its proposals and every queue message is signed, backups are encrypted to an
-  offline post-quantum key, and every image ships with a signed list of what is in it.
-
-## The problem it solves
-
-Many wealthy investors don't buy an index fund. They own the index's stocks directly in their own
-account. This is called *direct indexing*. It lets them do something a fund can't: sell individual
-stocks at a loss to cut their tax bill.
-
-But every rebalance is a tax decision.
-
-- Selling a stock that has gone up realises a gain, and the investor pays tax on it.
-- Never selling lets the portfolio drift away from the index. This is called *tracking error*.
-- Selling at a loss saves tax, but buying the same stock back within 30 days cancels the saving
-  (the *wash-sale rule*).
-- The same stock bought at different times and prices is held as separate *tax lots*. Which lot
-  you sell changes the tax. Selling the high-cost lot first (HIFO) can turn a taxable gain into a loss.
-
-Doing this by hand across hundreds of lots and dozens of accounts is slow, and mistakes are costly.
-This app does it automatically, and a person still approves every trade.
 
 ## What it does
 
@@ -89,6 +111,40 @@ This app does it automatically, and a person still approves every trade.
 | **Client book** | Every household and its accounts on one page, with a switcher to jump to any account |
 | **Profile menu** | The signed-in user's name and role at the top right of every page, with sign-out one click away |
 | **User administration** | An admin assigns roles, switches sign-ins on or off and sees what each role may do |
+
+## How safe is it to use?
+
+Safety here means one question: what happens when something goes wrong? Each line below is a real
+attack or mistake, and what the app does about it. Each one is covered by tests.
+
+| If someone... | What happens |
+| --- | --- |
+| Tries to push a trade through on their own | Refused. Whoever proposed a trade can't approve it, and the database refuses it again if the code is ever bypassed |
+| Edits a price, lot or approver directly in the database | The ML-DSA signature no longer matches. The tax report and downloads stop, and an alert fires |
+| Deletes or rewrites an audit entry | Audit rows can't be changed, and each one is chained to the one before by a hash, so a gap or edit shows up in a one-click check |
+| Tampers with a proposal between the engine and the approver | The engine's signature fails, and the proposal can't be approved |
+| Injects a fake job into the queue, or replays an old one | Every message is signed and has a one-time id. Fakes and copies are set aside unhandled, with an alert |
+| Records the network traffic | Every link that carries data, outside and inside, is TLS 1.3 with a post-quantum key exchange. Inside the stack, a service without a certificate from the stack's own authority can't even connect |
+| Steals a database backup | It is encrypted to a post-quantum key whose private half never sits on the server. Account numbers are also encrypted field by field (AES-256-GCM) |
+| Steals a refresh token | Using a token twice revokes the whole login. Logout kills the access token at once |
+| Double-clicks "approve" or retries on a bad network | Every request carries an idempotency key, so nothing runs twice |
+| Swaps in a tampered container image | Every build lists what is inside each image (an SBOM) and signs the list, so a change shows |
+| Guesses another client's portfolio id | You only see portfolios you belong to. Anything else returns "not found", so ids can't be probed |
+
+How it is tested: unit tests, property-based tests that check each rule against many generated inputs,
+mutation tests that check the tests would catch a wrong line, integration tests against real Postgres
+and Redis, contract tests between the Java and Python services, load tests, end-to-end and
+accessibility tests in a browser, and a container scan that fails the build on known critical
+vulnerabilities. A backup is restored and compared table by table on every run.
+
+What it is not, honestly:
+
+- **Not a broker.** It doesn't move money or send orders to the market. "Booking" a trade records it.
+- **Not a tax adviser.** Rates are flat US federal rates, with no state tax and no special cases.
+  Use it to understand and plan, then check with an accountant.
+- **Not independently audited.** It has not had an outside security review or penetration test.
+- **Demo settings are for demos.** The demo users share one password. Before any real use, set your
+  own secrets and keys as described in the [developer guide](docs/developer-guide.md#security-and-banking-controls).
 
 ## How it works
 
@@ -218,3 +274,8 @@ Redis · Docker · GitHub Actions and Azure Pipelines
 - [Backups](docs/operations.md#backups): post-quantum encrypted backups, the key and the restore drill
 - [Supply chain](docs/supply-chain.md): SBOMs, the ML-DSA signed release manifest and signed images
 - [Design decisions](docs/adr/README.md): why each technical choice was made
+
+## License
+
+Released under the [MIT License](LICENSE). You can use, copy, change and share it, including in
+commercial work, as long as the copyright notice stays with it. It comes with no warranty.
