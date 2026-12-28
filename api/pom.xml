@@ -121,6 +121,12 @@
 
         <!-- Scale and resilience (PR D) -->
         <dependency>
+            <!-- Claude, for the plain-words explanations and questions (off unless an API key is set). -->
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>3.24.0</version>
+        </dependency>
+        <dependency>
             <!-- One instance runs the nightly batch even when several API instances are up -->
             <groupId>net.javacrumbs.shedlock</groupId>
             <artifactId>shedlock-spring</artifactId>

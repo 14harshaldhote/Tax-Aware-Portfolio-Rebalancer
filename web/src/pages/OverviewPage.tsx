@@ -1,5 +1,6 @@
 import { Fragment, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { AskPanel, FlagsPanel } from '../components/Assistant'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
 import type { Holding } from '../api/types'
@@ -84,6 +85,11 @@ export default function OverviewPage() {
       </div>
 
       <div className="mt-5"><TaxYearPanel pid={pid} /></div>
+
+      <div className="mt-5 grid gap-5 xl:grid-cols-2">
+        <FlagsPanel pid={pid} />
+        <AskPanel pid={pid} />
+      </div>
 
       <div className="mt-5 grid gap-5 xl:grid-cols-3">
         <Panel title="Performance vs index" className="xl:col-span-2"

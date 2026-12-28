@@ -2,7 +2,7 @@ import type {
   ApprovalResult, AuditEvent, Attribution, Backtest, BacktestTrigger, CharityPlan, Exclusion, Frontier, HarvestScan,
   Holding, LotView, PortfolioSummary, RebalanceCheck, Restriction, Run, Security, TrackingError, TradeOptions, TradeView,
   TransitionPlan, TaxSummary, WashSale, CorporateAction, Client, HistoryPoint, PriceHistory, AdminUser, RoleInfo, AuditVerification,
-  Attention, PreTrade, TaxYtd,
+  Attention, PreTrade, TaxYtd, AssistantStatus, Flags, Explanation, TaxLetter, AskAnswer,
 } from './types'
 import { getSession, getToken, setSession } from './auth'
 import type { Role, Session } from './auth'
@@ -144,6 +144,14 @@ export const api = {
   preTradeChecks: (runId: number) => request<PreTrade>(`/optimizations/${runId}/checks`),
   history: (id: number, days: number) => request<HistoryPoint[]>(`/portfolios/${id}/history?days=${days}`),
   prices: (id: number, days = 1830) => request<PriceHistory>(`/portfolios/${id}/prices?days=${days}`),
+  assistant: () => request<AssistantStatus>('/assistant'),
+  flags: (id: number) => request<Flags>(`/portfolios/${id}/flags`),
+  explanation: (runId: number) => request<Explanation>(`/optimizations/${runId}/explanation`),
+  draftExplanation: (runId: number) => post<Explanation>(`/optimizations/${runId}/explanation`),
+  editExplanation: (runId: number, text: string) => put<Explanation>(`/optimizations/${runId}/explanation`, { text }),
+  approveExplanation: (runId: number) => post<Explanation>(`/optimizations/${runId}/explanation/approve`),
+  taxLetter: (id: number, year?: number) => post<TaxLetter>(`/portfolios/${id}/tax-letter`, { year: year ?? null }),
+  ask: (id: number, question: string) => post<AskAnswer>(`/portfolios/${id}/ask`, { question }),
   adminUsers: () => request<AdminUser[]>('/admin/users'),
   adminRoles: () => request<RoleInfo[]>('/admin/roles'),
   setUserRoles: (userId: number, roles: Role[]) => put<AdminUser>(`/admin/users/${userId}/roles`, { roles }),

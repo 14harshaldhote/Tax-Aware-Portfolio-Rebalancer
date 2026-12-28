@@ -4,6 +4,7 @@ import { canApprove, getSession } from '../api/auth'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
 import type { ApprovalResult } from '../api/types'
+import { ExplanationCard } from '../components/Assistant'
 import Icon from '../components/Icon'
 import { Badge, ErrorBox, Loading, PageHeader, StatCard } from '../components/ui'
 import { money, money2, pct, shares, signedMoney, tone, rowTone } from '../format'
@@ -97,6 +98,7 @@ export default function ProposalPage() {
               hint={`cash after ${money(p.cashAfter)}${p.estTradingCost ? ` · est. trading cost ${money(p.estTradingCost)}` : ''}`}
             />
           </div>
+          <ExplanationCard runId={r.id} />
           {r.status === 'COMPLETED' && <PreTradeChecklist runId={r.id} />}
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
             <div className="card overflow-x-auto p-0">

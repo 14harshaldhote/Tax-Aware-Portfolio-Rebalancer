@@ -47,6 +47,14 @@ springdoc:
     path: /swagger-ui.html
 
 rebalancer:
+  # Plain-words explanations, tax letters and questions (docs/ai.md). Claude is used only when
+  # ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN) is set; without one a built-in template answers.
+  ai:
+    enabled: ${AI_ENABLED:true}
+    model: ${AI_MODEL:claude-opus-5-6}
+    effort: ${AI_EFFORT:medium}
+    max-tokens: ${AI_MAX_TOKENS:4000}
+    timeout: ${AI_TIMEOUT:90s}
   jwt:
     # HS256 needs at least 32 bytes. Override with JWT_SECRET anywhere but a laptop.
     secret: ${JWT_SECRET:local-dev-secret-change-me-0123456789abcdef}
