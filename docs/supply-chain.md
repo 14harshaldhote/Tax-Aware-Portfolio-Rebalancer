@@ -30,9 +30,11 @@ From then on CI signs with that key and checks the signature against the committ
 
 ## Publishing images (off until you turn it on)
 
-Set the repository variable `PUBLISH_IMAGES` to `true` and every push to `main` also:
+Set the repository variable `PUBLISH_IMAGES` to `true` and every push to `main` (or a manual run of
+the workflow on `main`) also:
 
-- pushes the same images to `ghcr.io/<owner>/<repo>/<name>:<commit>`;
+- pushes the same images to `ghcr.io/<owner>/<repo>/<name>:<commit>` and `:latest`, where they show
+  under the repository's Packages;
 - signs each one with **cosign** keyless. The signature names this workflow and commit, and there
   is no long-lived key to leak;
 - attaches each SBOM to its image as a signed attestation.
