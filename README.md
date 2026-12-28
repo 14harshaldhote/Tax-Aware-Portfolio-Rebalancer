@@ -1,4 +1,6 @@
-# Tax-Aware Portfolio Rebalancer
+# Quantum-Safe Tax-Aware Portfolio Rebalancer
+
+### Pays less tax, lot by lot. Proves every trade with post-quantum signatures.
 
 **Two people can make the same trade on the same day and get very different tax bills.** The
 difference is which shares they sold. This app makes that choice for you, lot by lot, keeps the
