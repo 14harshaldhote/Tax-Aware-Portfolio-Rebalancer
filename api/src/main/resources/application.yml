@@ -82,6 +82,7 @@ rebalancer:
   # transactions to it. Unset, everything uses the one database. See ReadReplicaConfig.
 
 quant:
+  # With internal TLS on this must be https:// (Compose: https://quant:8000).
   base-url: ${QUANT_BASE_URL:http://localhost:8000}
   timeout: 30s
   resilience:
@@ -91,3 +92,13 @@ quant:
     minimum-calls: 10   # ...once there have been at least 10...
     failure-rate: 50    # ...and opens when half of them failed
     open-for: 30s
+
+# TLS for the links inside the stack: ML-KEM key exchange and ML-DSA certificates, mutual. Off here
+# (tests, running by hand); docker-compose.yml switches it on with certificates from the pki service.
+# Postgres is switched in its JDBC URL (sslfactory=com.taxaware.rebalancer.pqtls.PostgresSocketFactory).
+# rebalancer.internal-tls:
+#   enabled: true                 # REBALANCER_INTERNAL_TLS_ENABLED
+#   ca-file: /pki/ca.crt          # REBALANCER_INTERNAL_TLS_CA_FILE
+#   cert-file: /pki/tls.crt       # REBALANCER_INTERNAL_TLS_CERT_FILE
+#   key-file: /pki/tls.key        # REBALANCER_INTERNAL_TLS_KEY_FILE
+#   groups: [X25519MLKEM768]      # the default: hybrid only, no fallback inside the stack

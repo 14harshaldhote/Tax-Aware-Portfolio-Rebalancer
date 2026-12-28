@@ -10,6 +10,13 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://rebalancer:rebalancer@localhost:5432/rebalancer"
     redis_url: str = "redis://localhost:6379/0"
+    # Internal TLS (docker-compose.yml): with a rediss:// URL, Redis is reached over mutual TLS 1.3 with
+    # the ML-KEM hybrid key exchange and ML-DSA certificates from the stack's own authority.
+    tls_ca_file: str | None = None
+    tls_cert_file: str | None = None
+    tls_key_file: str | None = None
+    # Plain-HTTP port for Prometheus when the API port is TLS-only (its Go TLS can't check ML-DSA certificates).
+    metrics_port: int | None = None
     # What a solve does when the price data is stale or incomplete (app/market_data.py):
     # "warn" logs and goes ahead (fine for a demo with old seed data), "block" fails the run.
     price_staleness_policy: str = "warn"

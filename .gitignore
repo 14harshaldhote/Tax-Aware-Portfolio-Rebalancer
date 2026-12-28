@@ -36,3 +36,4 @@ htmlcov/
 .hypothesis/
 web/test-results/
 web/playwright-report/
+.pki/

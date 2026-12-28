@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import date, timedelta
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
-from prometheus_client import Counter, Histogram, make_asgi_app
+from prometheus_client import Counter, Histogram, make_asgi_app, start_http_server
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -18,7 +20,20 @@ from app.config import get_settings
 
 LOOKBACK_DAYS = 252  # one year of trading days for covariance and correlation
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """With TLS on the API port, Prometheus scrapes a plain port inside the compose network instead
+    (its Go TLS can't check the ML-DSA certificates)."""
+    port = get_settings().metrics_port
+    if port:
+        start_http_server(port)
+        logging.getLogger(__name__).info("Prometheus metrics also on plain port %s", port)
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Rebalancer Quant Engine",
     version="0.4.0",
     description="Risk, tax-loss harvesting and optimisation. Internal service: called by the Spring API only.",

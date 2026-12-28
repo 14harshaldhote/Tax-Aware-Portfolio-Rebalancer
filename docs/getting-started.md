@@ -60,6 +60,13 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 | http://localhost:8080/swagger-ui.html | API documentation (try the calls in the browser) |
 | http://localhost:8000/docs | Quant engine documentation |
 
+## Upgrading from an older copy
+
+The database is now Postgres 18 on a new volume (`pgdata18`), because a Postgres 16 data folder
+can't be opened by 18. The first `docker compose up` after pulling starts with an empty database and
+loads the demo data again. The old volume is left as it was; remove it with `docker volume rm` once
+you don't need it.
+
 ## Stop it
 
 ```bash

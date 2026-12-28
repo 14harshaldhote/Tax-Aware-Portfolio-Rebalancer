@@ -105,6 +105,19 @@
             <artifactId>bcprov-jdk18on</artifactId>
             <version>${bouncycastle.version}</version>
         </dependency>
+        <!-- TLS with ML-KEM key exchange and ML-DSA certificates for the links inside the stack:
+             Java 21's own TLS has neither. Used only for those links, never registered globally. -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bctls-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpkix-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+            <scope>test</scope>   <!-- makes throwaway ML-DSA certificates in InternalTlsTest -->
+        </dependency>
 
         <!-- Scale and resilience (PR D) -->
         <dependency>
