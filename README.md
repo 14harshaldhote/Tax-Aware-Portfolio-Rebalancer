@@ -23,7 +23,7 @@ project works.
 | Wash-sale rule | Not modelled | Yes | **Across every account in the household**, including the loss that is lost for good when an IRA buys it back |
 | Tax alpha reported | Not applicable | Usually before liquidation only | **Both**: before and after selling everything at the end, so deferral isn't sold as saving |
 | Trade controls | None | Yes, behind closed doors | **Four-eyes approval, tamper-evident audit chain, idempotent APIs**, all in the open |
-| Ready for quantum computers | No | Rarely said | **Quantum-safe HTTPS (ML-KEM) and quantum-safe signed records (ML-DSA)** that a client or auditor can check without trusting the firm |
+| Ready for quantum computers | No | Rarely said | **Quantum-safe end to end:** ML-KEM HTTPS and links inside the stack, ML-DSA signed records, proposals and messages, post-quantum encrypted backups and signed image SBOMs |
 | Can you read the code? | Yes | No | **Yes** |
 
 What you can see working in the screenshots below:
@@ -40,6 +40,9 @@ What you can see working in the screenshots below:
   tax statement and a nightly audit checkpoint is signed with ML-DSA, the post-quantum signature
   standard. If anyone edits a price, a lot or an approver in the database, the tax report and the
   download stop and an alert fires.
+- **Quantum-safe inside too.** Every link between the services uses post-quantum TLS, the quant
+  engine signs its proposals and every queue message is signed, backups are encrypted to an
+  offline post-quantum key, and every image ships with a signed list of what is in it.
 
 ## The problem it solves
 
@@ -98,12 +101,19 @@ This app does it automatically, and a person still approves every trade.
         ▼
  Spring Boot API (Java) ─── mutual TLS, ML-KEM + ML-DSA ──▶ Quant engine (Python)
    owns lots, trades, approvals,                        risk model, harvest scan,
-   tax rules and the audit trail;                       optimizer, backtest
-   signs records with ML-DSA                                   │
-        │                                                      ▼
-        ▼                                       Redis (cache and a job queue)
- PostgreSQL 18 (all records, signed records)
-   every link inside: TLS 1.3, X25519MLKEM768, ML-DSA certificates
+   tax rules and the audit trail;                       optimizer, backtest;
+   signs records with ML-DSA and                        signs every proposal it
+   checks the engine's signature                        solves with ML-DSA
+        │                                                      │
+        ▼                                                      ▼
+ PostgreSQL 18 (all records,                    Redis (cache and a job queue;
+   signed records)                                every message ML-DSA signed)
+        │
+        ▼
+ Backup job: pg_dump encrypted with age to an offline ML-KEM key
+
+ Every link inside: TLS 1.3, X25519MLKEM768, ML-DSA certificates from the stack's own authority.
+ Every image built in CI ships with an SBOM, and the list of them is signed with ML-DSA.
 ```
 
 1. **Prices and holdings** are stored in PostgreSQL: 50 large US stocks, the benchmark index, and
@@ -111,12 +121,16 @@ This app does it automatically, and a person still approves every trade.
 2. **The quant engine** works out how risky the portfolio is against the index (tracking error),
    which losses can be harvested, and what to trade. The optimizer weighs *tracking error* against
    *tax cost*, lot by lot.
-3. **An advisor asks for a proposal.** The request goes on a queue, a worker solves it in the
-   background, and the advisor sees the suggested sells (by lot) and buys.
-4. **A different person approves it.** Only then does the API book the trades, update the lots and
-   record everything in the audit trail.
+3. **An advisor asks for a proposal.** The request goes on a queue as a signed message, a worker
+   solves it in the background and signs the result, and the advisor sees the suggested sells (by
+   lot) and buys.
+4. **A different person approves it.** The API first checks the engine's signature, so a proposal
+   changed in the database can't be approved. Only then does it book the trades, update the lots
+   and record everything in the audit trail.
 5. **Each trade and the approval are signed** in the same step. Before a tax report or a download,
    the signatures are checked and the signed facts are compared with the database.
+6. **Backups** are encrypted to a post-quantum key that never sits on the server, and CI restores
+   one on every run to prove it works.
 
 ## The benefit
 
@@ -200,5 +214,7 @@ Redis · Docker · GitHub Actions and Azure Pipelines
 - [Quant methodology](docs/quant-methodology.md): the maths behind the optimizer, risk model and backtest
 - [Walkthrough](docs/walkthrough.md): a guided tour of the app
 - [Quantum-safe records and HTTPS](docs/signed-records.md): what is signed, how a check works,
-  how someone may try to get around it, keys, backups and the TLS check
+  how someone may try to get around it, keys, the links inside the stack and the TLS check
+- [Backups](docs/operations.md#backups): post-quantum encrypted backups, the key and the restore drill
+- [Supply chain](docs/supply-chain.md): SBOMs, the ML-DSA signed release manifest and signed images
 - [Design decisions](docs/adr/README.md): why each technical choice was made
