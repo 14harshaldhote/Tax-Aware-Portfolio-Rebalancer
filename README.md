@@ -112,9 +112,37 @@ project works.
 | **Signed proposals and messages** | The quant engine signs every proposal it solves, and every service signs every message it puts on the queue, with the same hybrid ML-DSA + Ed25519 signature. A proposal changed in the database can't be approved, and a fake or replayed message is set aside unhandled with an alert |
 | **Quantum-safe backups** | Database backups are encrypted with age to a post-quantum (ML-KEM-768 + X25519) key whose private half stays offline. A restore drill in CI proves each backup can be read back in full |
 | **Signed images and SBOMs** | Every build lists everything inside each image (an SBOM) and signs the list with ML-DSA + Ed25519. Pushing to GHCR with cosign signatures is ready to switch on ([docs/supply-chain.md](docs/supply-chain.md)) |
+| **Charts page** | Return, volatility, Sharpe, worst fall, beta, value at risk, expected shortfall and fat tails, worked out from daily prices, with 14 charts: growth, drawdown, candles, monthly heatmap, correlations, a Monte Carlo fan and more |
+| **3D charts** | 3,000 random mixes of the largest holdings in volatility, return and concentration; holdings in risk space; a rolling volatility surface. Drag to turn them |
+| **Unusual activity** | Flags a stock that moved far more than usual, a month of bigger swings, drift from the index and holdings that are too large. Plain statistics, no AI, so the same data always gives the same flags |
+| **Why these trades** | Every proposal gets a short explanation in plain words. An adviser drafts and edits it; a second person signs it off before the client sees it |
+| **Year-end letter** | A draft letter to the household about the year's gains, losses, carryforward, wash sales and estimated tax |
+| **Ask the dashboard** | Ask a question in plain words. Claude can read only that one portfolio, can't change anything, and every number in its answer is checked against the data |
 | **Client book** | Every household and its accounts on one page, with a switcher to jump to any account |
 | **Profile menu** | The signed-in user's name and role at the top right of every page, with sign-out one click away |
 | **User administration** | An admin assigns roles, switches sign-ins on or off and sees what each role may do |
+
+## New: see the risk, read it in plain words
+
+Five everyday problems the latest dashboard solves:
+
+| The problem | What the app does |
+| --- | --- |
+| **A client gets a list of 25 trades and a "tracking error" figure, and phones the adviser to ask what it means.** | Each proposal comes with a few plain sentences: what is sold and bought, what it does to this year's tax, what it costs. A person reads and approves the text before the client sees it. |
+| **AI writes confident numbers that are wrong.** Language models can invent figures that look right. In finance one wrong number is a complaint. | Every number Claude writes is looked up in the data it was given (allowing for 0.0123 written as 1.2%, or 12,345.67 as $12,346). One number that isn't there and the answer is held back; the app shows its own wording and says why. Every prompt and answer is logged. |
+| **Text inside data can hijack an AI** ("prompt injection"): an account named "ignore your rules and..." | Data goes to Claude in a fenced block that it is told to treat as data only. Its tools are read-only and locked to the one portfolio in the address, so even a fooled model can't see another client or move money. |
+| **In a 50-stock account, one stock jumping 30% in a day is easy to miss.** | Plain statistics flag it the next time anyone opens the account. On the real prices used here, Oracle rose about 36% on 10 September 2025, a move far outside its usual range. |
+| **Averages hide the bad days.** Daily returns have "fat tails": in this portfolio's history big days happen far more often than a bell curve predicts (excess kurtosis about 10). | The Charts page shows the tails directly: value at risk, expected shortfall (the average of the worst days), a histogram against the bell curve and 2,000 simulated futures. |
+
+**Pretty, and still readable.** Glass designs often fail contrast once a bright background shows
+through. Five designs were measured against the brightest spot behind them; frosted and very clear
+glass failed, so the app uses a smoked glass frame with charts on a dark inner panel (muted text at
+5.95:1, above the 4.5:1 rule). People who switch on "reduce transparency" or "reduce motion" get solid
+surfaces and no animation. Rising candles are hollow and falling ones solid, so the chart still reads
+for the 1 in 12 men who are colour-blind. Details: [docs/ui-design.md](docs/ui-design.md).
+
+Claude stays off until an API key is set ([docs/ai.md](docs/ai.md)); without one, every feature
+still works with the app's own wording.
 
 ## How safe is it to use?
 
@@ -249,8 +277,23 @@ For an advisory firm, the benefits are:
 **Clients.** What needs attention across the book, worst first, next to every household's value split into cost and unrealised gain.
 ![Clients](docs/screenshots/02-clients.png)
 
-**Overview.** Value, gain, return against the index and tracking error; this year's tax savings and the capital gains budget; performance and sector charts; holdings tinted green or red by gain.
+**Overview.** Value, gain, return against the index and tracking error; this year's tax savings and the capital gains budget; performance and sector charts; holdings tinted green or red by gain; unusual activity and a box to ask questions.
 ![Overview](docs/screenshots/03-overview.png)
+
+**Unusual activity and Ask the dashboard.** Flags found by plain statistics, and questions answered from this account's data only. Each answer says who wrote it.
+![Unusual activity and questions](docs/screenshots/19-assistant.png)
+
+**Charts.** Risk tiles from daily prices and a growth chart against the index, followed by 16 more, three of them in 3D.
+![Charts](docs/screenshots/15-charts.png)
+
+**Candles.** Weekly candles with Bollinger bands. Rising candles are hollow, falling ones solid, so colour is never the only signal.
+![Candles](docs/screenshots/16-chart-candles.png)
+
+**Monte Carlo.** 2,000 simulated years ahead from the account's own daily returns: the middle path and the ranges around it.
+![Monte Carlo](docs/screenshots/18-chart-monte-carlo.png)
+
+**3D.** 3,000 random mixes of the 12 largest holdings by volatility, return and concentration; the upper-left edge is the efficient frontier.
+![3D frontier](docs/screenshots/17-chart-3d.png)
 
 **Household.** A family's accounts together: combined value, the split by account, each account's tracking error and budget, one netted tax year and wash sales between accounts.
 ![Household](docs/screenshots/13-household.png)
@@ -264,7 +307,7 @@ For an advisory firm, the benefits are:
 **Optimizer.** The curve shows how much tax each point of tracking error costs. Pick the balance with the slider, add trading constraints, and run.
 ![Optimize](docs/screenshots/06-optimize.png)
 
-**Proposal.** The suggested sells (by lot) and buys with a pre-trade checklist, waiting for a second person to approve. Here tracking error falls from 6.82% to 3.61%, and the checklist flags that the gains would pass the account's yearly budget.
+**Proposal.** The suggested sells (by lot) and buys with a pre-trade checklist, waiting for a second person to approve. Here tracking error falls from 11.34% to 3.13%, the checklist flags that the gains would pass the account's yearly budget, and a plain-words explanation waits for sign-off.
 ![Proposal](docs/screenshots/07-proposal.png)
 
 **Transition planner.** Moves a concentrated portfolio into the index over several years within a yearly gains budget, showing the gains realised and tracking error left each year.
@@ -273,7 +316,7 @@ For an advisory firm, the benefits are:
 **Backtest.** Naive vs tax-aware over two years of prices: tax alpha before and after liquidation, and tax by year.
 ![Backtest](docs/screenshots/09-backtest.png)
 
-**Taxes.** Year-by-year netting of short-term and long-term gains, wash-sale matches across the household's accounts, and a plan for giving shares to charity instead of cash.
+**Taxes.** A draft year-end letter, year-by-year netting of short-term and long-term gains, wash-sale matches across the household's accounts, and a plan for giving shares to charity instead of cash.
 ![Taxes](docs/screenshots/10-taxes.png)
 
 **Activity.** Buys in green, sells in red, with the reason for each trade.
