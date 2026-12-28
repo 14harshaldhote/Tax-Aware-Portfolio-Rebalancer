@@ -1,6 +1,6 @@
 # 0012: The services sign their results and queue messages with ML-DSA
 
-Date: 2026-12-28. Status: accepted.
+Date: 2026-12-28. Status: accepted; the keys are hybrid ML-DSA + Ed25519 since [0013](0013-hybrid-signatures-and-the-last-plain-links.md).
 
 ## Context
 

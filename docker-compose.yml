@@ -2,8 +2,10 @@
 # Postgres, Redis, Spring API (runs Flyway migrations), quant engine and worker, React dashboard, one-shot seed job.
 #
 # Every link inside the stack is post-quantum TLS: TLS 1.3, the X25519MLKEM768 key exchange only, and
-# ML-DSA-65 certificates from the stack's own authority (the pki service). The API, worker and seed
-# job show a certificate too (mutual TLS). See docs/signed-records.md, "Inside the stack".
+# ML-DSA-65 certificates from the stack's own authority (the pki service), nginx to the API included.
+# The API, worker and seed job show a certificate too (mutual TLS). The one exception is how
+# Prometheus checks who it scrapes: ECDSA certificates, because its Go TLS can't check ML-DSA yet; the
+# key exchange there is still X25519MLKEM768. See docs/signed-records.md, "Inside the stack".
 # channel_binding=disable: libpq's SCRAM channel binding hashes the server certificate with the hash
 # of its signature, and ML-DSA signatures have no separate hash. verify-full still checks the
 # certificate against the internal authority and the host name.
@@ -14,8 +16,8 @@ x-internal-tls-python: &internal-tls-python
   TLS_CERT_FILE: /pki/tls.crt
   TLS_KEY_FILE: /pki/tls.key
   OPENSSL_CONF: /etc/rebalancer/openssl-internal.cnf
-  # ML-DSA-65 signatures on results and queue messages (app/signing.py). The quant engine and its
-  # worker sign as "quant"; trusted/ holds the public keys of every service.
+  # Hybrid ML-DSA-65 + Ed25519 signatures on results and queue messages (app/signing.py). The quant
+  # engine and its worker sign as "quant"; trusted/ holds the public keys of every service.
   SIGNING_KEY_ID: quant
   SIGNING_KEY_FILE: /pki/sign.key
   TRUSTED_KEYS_DIR: /pki/trusted
@@ -120,7 +122,16 @@ services:
       REBALANCER_INTERNAL_TLS_CA_FILE: /pki/ca.crt
       REBALANCER_INTERNAL_TLS_CERT_FILE: /pki/tls.crt
       REBALANCER_INTERNAL_TLS_KEY_FILE: /pki/tls.key
-      # Every queue message signed with ML-DSA, and only proposals signed by the quant engine shown or approved.
+      # HTTPS for nginx and Prometheus on 8443 (TLS 1.3, X25519MLKEM768; ML-DSA certificate, plus an
+      # ECDSA one for Prometheus). The plain port 8080 listens on 127.0.0.1 only, for the health check.
+      SERVER_ADDRESS: 127.0.0.1
+      REBALANCER_SERVER_TLS_ENABLED: "true"
+      REBALANCER_SERVER_TLS_PORT: "8443"
+      REBALANCER_SERVER_TLS_CERT_FILE: /pki/tls.crt
+      REBALANCER_SERVER_TLS_KEY_FILE: /pki/tls.key
+      REBALANCER_SERVER_TLS_METRICS_CERT_FILE: /pki/metrics.crt
+      REBALANCER_SERVER_TLS_METRICS_KEY_FILE: /pki/metrics.key
+      # Every queue message signed (hybrid ML-DSA + Ed25519), and only proposals signed by the quant engine shown or approved.
       REBALANCER_SERVICE_KEYS_ENABLED: "true"
       REBALANCER_SERVICE_KEYS_KEY_ID: api
       REBALANCER_SERVICE_KEYS_KEY_FILE: /pki/sign.key
@@ -153,12 +164,15 @@ services:
     environment:
       <<: *internal-tls-python
       # uvicorn reads UVICORN_* settings: TLS on port 8000, and the caller must show a certificate
-      # from the internal authority (2 = CERT_REQUIRED). Prometheus scrapes plain :9100 instead.
+      # from the internal authority (2 = CERT_REQUIRED). Prometheus scrapes :9100 instead: TLS with an
+      # ECDSA certificate it can check, and the same X25519MLKEM768 key exchange.
       UVICORN_SSL_CERTFILE: /pki/tls.crt
       UVICORN_SSL_KEYFILE: /pki/tls.key
       UVICORN_SSL_CA_CERTS: /pki/ca.crt
       UVICORN_SSL_CERT_REQS: "2"
       METRICS_PORT: "9100"
+      METRICS_CERT_FILE: /pki/metrics.crt
+      METRICS_KEY_FILE: /pki/metrics.key
     volumes:
       - ./ops/tls/openssl-internal.cnf:/etc/rebalancer/openssl-internal.cnf:ro
       - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: quant } }
@@ -186,6 +200,13 @@ services:
     build: ./web
     environment:
       PUBLIC_HTTPS_PORT: "3443"
+      # Strict mode: only browsers that speak the post-quantum key exchange get in. Leave unset to
+      # let older browsers fall back to X25519 or P-256 (the dashboard then shows a warning).
+      # PUBLIC_TLS_GROUPS: X25519MLKEM768
+      PUBLIC_TLS_GROUPS: ${PUBLIC_TLS_GROUPS:-X25519MLKEM768:X25519:secp256r1:secp384r1}
+    volumes:
+      # The internal authority's certificate, to check the API's ML-DSA certificate.
+      - { type: volume, source: pki, target: /etc/nginx/internal, read_only: true, volume: { subpath: web } }
     ports: ["127.0.0.1:3443:443", "127.0.0.1:3000:80"]
     depends_on:
       api: { condition: service_healthy }
@@ -234,10 +255,15 @@ services:
 
   # Observability: metrics (Prometheus + Grafana) and traces (Jaeger). Optional; the app runs without them.
   prometheus:
-    image: prom/prometheus:v2.55.1
+    # v3 is built with Go 1.24+, which can offer the X25519MLKEM768 key exchange. Its go.mod names an
+    # older Go, which keeps that off by default, so switch it on: the servers accept nothing else.
+    image: prom/prometheus:v3.5.0
+    environment:
+      GODEBUG: tlsmlkem=1
     volumes:
       - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./ops/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - { type: volume, source: pki, target: /etc/prometheus/pki, read_only: true, volume: { subpath: prometheus } }
     ports: ["127.0.0.1:9090:9090"]
     depends_on: [api, quant]
 

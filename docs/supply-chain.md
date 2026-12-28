@@ -7,9 +7,11 @@ backup) and writes:
   module. Feed it to a scanner when a new CVE comes out to see at once which images carry it.
 - **`manifest.txt`:** one line per image with its image id (the sha256 of its config) and the
   sha256 of its SBOM.
-- **`manifest.txt.sig`:** an **ML-DSA-65** signature over the manifest, the same post-quantum
-  algorithm as the app's signed records, made with OpenSSL 3.5. One signature covers every image
-  and every SBOM.
+- **`manifest.txt.sig` and `manifest.txt.ed25519.sig`:** a hybrid signature over the manifest, as
+  the app signs its records: **ML-DSA-65** (post-quantum) and **Ed25519** (classical), made with
+  OpenSSL 3.5. The manifest is good only if both are, so one signature pair covers every image and
+  every SBOM, and a forger would have to break both. A key made before the hybrid change (one PEM
+  block) still works, ML-DSA only.
 
 All of it is kept as the run's `supply-chain` artifact.
 
@@ -19,7 +21,7 @@ Until the key is set up, CI signs with a throwaway key on each run. That proves 
 works but doesn't vouch for anything.
 
 1. `ops/supply-chain/sign-manifest.sh keygen ops/supply-chain` makes `release.key` and
-   `release.pub`.
+   `release.pub` (each two PEM blocks: ML-DSA-65, then Ed25519).
 2. Save the contents of `release.key` as the repository secret `RELEASE_SIGNING_KEY`, then delete
    the file.
 3. Commit `ops/supply-chain/release.pub`.
@@ -38,8 +40,10 @@ Set the repository variable `PUBLISH_IMAGES` to `true` and every push to `main` 
 This is off by default because it publishes. cosign's keyless signatures are written to Sigstore's
 public transparency log, where they stay for good.
 
-cosign's keyless signatures are ECDSA today, not post-quantum. Sigstore is adding ML-DSA support
-but it isn't the default yet. The ML-DSA signed manifest is the quantum-safe check in the meantime.
+cosign's keyless signatures are ECDSA today: classical, so a large quantum computer could forge
+them. Sigstore is adding ML-DSA support but it isn't the default yet. The hybrid signed manifest
+names each image by its id, so checking an image against it (below) is the quantum-safe check in the
+meantime; treat the cosign signature as a convenience for tools that expect one.
 
 ## Checking a release
 

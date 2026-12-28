@@ -69,7 +69,9 @@ encryption is expected to last.
 So this app uses those standards everywhere it matters. HTTPS uses a *hybrid* key exchange
 (X25519 + ML-KEM-768): an attacker would have to break both the classical and the post-quantum part,
 so it is never weaker than what browsers use today. Recent Chrome, Edge and Firefox already speak it,
-and older browsers still connect.
+and older browsers still connect (with a warning in the dashboard). Signatures are hybrid in the same
+way: every record, proposal and queue message carries an ML-DSA signature *and* an Ed25519 one, and
+both must hold.
 
 ## What makes it different
 
@@ -83,7 +85,7 @@ project works.
 | Wash-sale rule | Not modelled | Yes | **Across every account in the household**, including the loss that is lost for good when an IRA buys it back |
 | Tax alpha reported | Not applicable | Usually before liquidation only | **Both**: before and after selling everything at the end, so deferral isn't sold as saving |
 | Trade controls | None | Yes, behind closed doors | **Four-eyes approval, tamper-evident audit chain, idempotent APIs**, all in the open |
-| Ready for quantum computers | No | Rarely said | **Quantum-safe end to end:** ML-KEM HTTPS and links inside the stack, ML-DSA signed records, proposals and messages, post-quantum encrypted backups and signed image SBOMs |
+| Ready for quantum computers | No | Rarely said | **Quantum-safe by default:** ML-KEM HTTPS and every link inside the stack, hybrid ML-DSA + Ed25519 signed records, proposals and messages, post-quantum encrypted backups and signed image SBOMs. [The limits are listed](#where-it-is-not-quantum-safe-yet) |
 | Can you read the code? | Yes | No | **Yes** |
 
 ## What it does
@@ -104,12 +106,12 @@ project works.
 | **Pre-trade checklist** | Before approving, the approver sees each check passed or failed: a second person, no restricted buys, cash stays positive, gains within budget, tracking error falls |
 | **Tax summary** | Nets short-term and long-term gains and losses for the year, applies the $3,000 offset against income, and carries the rest forward |
 | **Audit trail** | Every sign-in, proposal, approval and trade is recorded in a tamper-evident log |
-| **Signed records** | Trades, approvals, yearly tax statements and nightly audit checkpoints carry a quantum-safe ML-DSA signature. Anyone can download the public key and check a record offline; a record that no longer matches the database blocks the report and raises an alert |
-| **Quantum-safe HTTPS** | The browser connects over TLS with the hybrid ML-KEM + X25519 key exchange, so traffic recorded today can't be decrypted by a quantum computer later. Older browsers still connect. The API, quant engine, database and Redis aren't reachable from outside |
-| **Post-quantum links inside** | The API, the quant engine, the worker, Postgres and Redis talk only over TLS 1.3 with ML-KEM and certificates signed with ML-DSA by the stack's own authority. A service without a certificate can't call the engine or reach Redis |
-| **Signed proposals and messages** | The quant engine signs every proposal it solves, and every service signs every message it puts on the queue, with ML-DSA. A proposal changed in the database can't be approved, and a fake or replayed message is set aside unhandled with an alert |
+| **Signed records** | Trades, approvals, yearly tax statements and nightly audit checkpoints carry a hybrid signature: ML-DSA (post-quantum) and Ed25519 (classical), and a record counts only if both hold. Anyone can download the public key and check a record offline; a record that no longer matches the database blocks the report and raises an alert |
+| **Quantum-safe HTTPS** | The browser connects over TLS with the hybrid ML-KEM + X25519 key exchange, so traffic recorded today can't be decrypted by a quantum computer later. Older browsers still connect, and the dashboard warns them that their session is not quantum-safe; strict mode turns them away. The API, quant engine, database and Redis aren't reachable from outside |
+| **Post-quantum links inside** | nginx, the API, the quant engine, the worker, Postgres and Redis talk only over TLS 1.3 with ML-KEM and certificates signed with ML-DSA by the stack's own authority. A service without a certificate can't call the engine or reach Redis. Prometheus scrapes over the same post-quantum key exchange |
+| **Signed proposals and messages** | The quant engine signs every proposal it solves, and every service signs every message it puts on the queue, with the same hybrid ML-DSA + Ed25519 signature. A proposal changed in the database can't be approved, and a fake or replayed message is set aside unhandled with an alert |
 | **Quantum-safe backups** | Database backups are encrypted with age to a post-quantum (ML-KEM-768 + X25519) key whose private half stays offline. A restore drill in CI proves each backup can be read back in full |
-| **Signed images and SBOMs** | Every build lists everything inside each image (an SBOM) and signs the list with ML-DSA. Pushing to GHCR with cosign signatures is ready to switch on ([docs/supply-chain.md](docs/supply-chain.md)) |
+| **Signed images and SBOMs** | Every build lists everything inside each image (an SBOM) and signs the list with ML-DSA + Ed25519. Pushing to GHCR with cosign signatures is ready to switch on ([docs/supply-chain.md](docs/supply-chain.md)) |
 | **Client book** | Every household and its accounts on one page, with a switcher to jump to any account |
 | **Profile menu** | The signed-in user's name and role at the top right of every page, with sign-out one click away |
 | **User administration** | An admin assigns roles, switches sign-ins on or off and sees what each role may do |
@@ -122,15 +124,16 @@ attack or mistake, and what the app does about it. Each one is covered by tests.
 | If someone... | What happens |
 | --- | --- |
 | Tries to push a trade through on their own | Refused. Whoever proposed a trade can't approve it, and the database refuses it again if the code is ever bypassed |
-| Edits a price, lot or approver directly in the database | The ML-DSA signature no longer matches. The tax report and downloads stop, and an alert fires |
+| Edits a price, lot or approver directly in the database | The signature no longer matches. The tax report and downloads stop, and an alert fires |
 | Deletes or rewrites an audit entry | Audit rows can't be changed, and each one is chained to the one before by a hash, so a gap or edit shows up in a one-click check |
 | Tampers with a proposal between the engine and the approver | The engine's signature fails, and the proposal can't be approved |
 | Injects a fake job into the queue, or replays an old one | Every message is signed and has a one-time id. Fakes and copies are set aside unhandled, with an alert |
-| Records the network traffic | Every link that carries data, outside and inside, is TLS 1.3 with a post-quantum key exchange. Inside the stack, a service without a certificate from the stack's own authority can't even connect |
+| Records the network traffic | Every link, outside and inside, is TLS 1.3 with a post-quantum key exchange, nginx to the API and the metrics scrapes included. Inside the stack, a service without a certificate from the stack's own authority can't even connect |
 | Steals a database backup | It is encrypted to a post-quantum key whose private half never sits on the server. Account numbers are also encrypted field by field (AES-256-GCM) |
 | Steals a refresh token | Using a token twice revokes the whole login. Logout kills the access token at once |
 | Double-clicks "approve" or retries on a bad network | Every request carries an idempotency key, so nothing runs twice |
-| Swaps in a tampered container image | Every build lists what is inside each image (an SBOM) and signs the list, so a change shows |
+| Swaps in a tampered container image | Every build lists what is inside each image (an SBOM) and signs the list with ML-DSA + Ed25519, so a change shows |
+| Finds a flaw in ML-DSA one day | Records, proposals, messages and the release manifest also carry an Ed25519 signature, and each must pass too. A forger has to break both |
 | Guesses another client's portfolio id | You only see portfolios you belong to. Anything else returns "not found", so ids can't be probed |
 
 How it is tested: unit tests, property-based tests that check each rule against many generated inputs,
@@ -148,6 +151,31 @@ What it is not, honestly:
 - **Demo settings are for demos.** The demo users share one password. Before any real use, set your
   own secrets and keys as described in the [developer guide](docs/developer-guide.md#security-and-banking-controls).
 
+### Where it is not quantum-safe yet
+
+Nothing here is invented crypto: ML-KEM (FIPS 203) and ML-DSA (FIPS 204) are NIST's standards from
+2024, run by Bouncy Castle and OpenSSL 3.5, and CI proves on every run that each link negotiates the
+post-quantum key exchange and refuses the classical one. But "quantum-safe" has edges, and these are
+ours:
+
+1. **Old browsers.** A browser without ML-KEM falls back to classical X25519, and that one session is
+   not quantum-safe. The dashboard shows a warning when that happens, and setting
+   `PUBLIC_TLS_GROUPS=X25519MLKEM768` (strict mode) refuses such browsers outright. Recent Chrome,
+   Edge, Firefox and Safari are fine.
+2. **Image signatures on GHCR.** These are optional and off by default. cosign signs them with ECDSA,
+   which is classical: it has no post-quantum option yet. The hybrid signed manifest next to them
+   names every image by its digest, and that is the check that stays good against a quantum computer.
+3. **Prometheus checks identities classically.** Its scrapes use the post-quantum key exchange, so
+   nothing it reads can be recorded and decrypted later. But Go's TLS can't check ML-DSA certificates
+   yet, so the API and the quant engine show it an ECDSA certificate from a separate metrics
+   authority that signs nothing else.
+4. **Tracing is plain inside the network.** The optional Jaeger link carries request timings and
+   paths, not client data, and stays inside the compose network.
+5. **No outside audit.** No one outside has reviewed or attacked this code. And nobody can prove
+   mathematically that ML-KEM or ML-DSA resist quantum computers: that rests on years of public
+   research and NIST's review. The hybrid designs (X25519 + ML-KEM, ML-DSA + Ed25519) exist so that
+   a surprise in the new maths still leaves today's protection in place.
+
 ## How it works
 
 ```
@@ -155,23 +183,24 @@ What it is not, honestly:
         │  HTTPS, quantum-safe key exchange (X25519MLKEM768)
         ▼
  nginx (the only way in)
-        │
+        │  TLS 1.3, X25519MLKEM768, the API's ML-DSA certificate checked
         ▼
  Spring Boot API (Java) ─── mutual TLS, ML-KEM + ML-DSA ──▶ Quant engine (Python)
    owns lots, trades, approvals,                        risk model, harvest scan,
    tax rules and the audit trail;                       optimizer, backtest;
-   signs records with ML-DSA and                        signs every proposal it
-   checks the engine's signature                        solves with ML-DSA
+   signs records (ML-DSA + Ed25519)                     signs every proposal it
+   and checks the engine's signature                    solves (ML-DSA + Ed25519)
         │                                                      │
         ▼                                                      ▼
  PostgreSQL 18 (all records,                    Redis (cache and a job queue;
-   signed records)                                every message ML-DSA signed)
+   signed records)                                every message signed)
         │
         ▼
  Backup job: pg_dump encrypted with age to an offline ML-KEM key
 
  Every link inside: TLS 1.3, X25519MLKEM768, ML-DSA certificates from the stack's own authority.
- Every image built in CI ships with an SBOM, and the list of them is signed with ML-DSA.
+ Every signature is hybrid: ML-DSA-65 and Ed25519, both checked.
+ Every image built in CI ships with an SBOM, and the list of them is signed the same way.
 ```
 
 1. **Prices and holdings** are stored in PostgreSQL: 50 large US stocks, the benchmark index, and
@@ -274,7 +303,7 @@ Redis · Docker · GitHub Actions and Azure Pipelines
 - [Quantum-safe records and HTTPS](docs/signed-records.md): what is signed, how a check works,
   how someone may try to get around it, keys, the links inside the stack and the TLS check
 - [Backups](docs/operations.md#backups): post-quantum encrypted backups, the key and the restore drill
-- [Supply chain](docs/supply-chain.md): SBOMs, the ML-DSA signed release manifest and signed images
+- [Supply chain](docs/supply-chain.md): SBOMs, the hybrid signed release manifest and signed images
 - [Design decisions](docs/adr/README.md): why each technical choice was made
 
 ## License

@@ -77,7 +77,7 @@ class MessageSigningTest {
     void anUntrustedKeyIsRefusedEvenUnderATrustedName() {
         Map<String, String> forged = new LinkedHashMap<>(Map.of("run_id", "7", "sk", "quant", "mid", "m1",
                 "ts", Long.toString(Instant.now().toEpochMilli())));
-        byte[] sig = RecordCrypto.sign(ServiceKeys.ALGORITHM, keys.stranger.getPrivate(),
+        byte[] sig = RecordCrypto.sign(ServiceKeys.HYBRID, keys.stranger.getPrivate(),
                 MessageSigning.bytes(STREAM, forged));
         forged.put("sig", Base64.getEncoder().encodeToString(sig));
         assertThat(signing.check(STREAM, "1-0", forged, Set.of("quant"))).isPresent();
@@ -94,7 +94,7 @@ class MessageSigningTest {
     void anOldMessageIsRefused() {
         Map<String, String> old = new LinkedHashMap<>(Map.of("run_id", "7", "sk", "api", "mid", "m2",
                 "ts", Long.toString(Instant.now().minus(Duration.ofDays(8)).toEpochMilli())));
-        byte[] sig = RecordCrypto.sign(ServiceKeys.ALGORITHM, keys.api.getPrivate(), MessageSigning.bytes(STREAM, old));
+        byte[] sig = RecordCrypto.sign(ServiceKeys.HYBRID, keys.api.getPrivate(), MessageSigning.bytes(STREAM, old));
         old.put("sig", Base64.getEncoder().encodeToString(sig));
         assertThat(signing.check(STREAM, "1-0", old, Set.of("api"))).contains("too old");
     }
@@ -110,7 +110,7 @@ class MessageSigningTest {
     @Test
     void aKeyThatDoesNotMatchItsPublicKeyStopsStartUp() throws Exception {
         java.nio.file.Files.writeString(keys.trusted.resolve("api.pub"),
-                TestKeys.pem("PUBLIC KEY", keys.quant.getPublic().getEncoded()));
+                TestKeys.pem("PUBLIC KEY", keys.quant.getPublic()));
         assertThatThrownBy(() -> new ServiceKeys(keys.properties())).hasMessageContaining("does not match");
     }
 

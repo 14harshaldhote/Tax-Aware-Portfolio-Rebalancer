@@ -4,6 +4,7 @@ import { getToken } from './api/auth'
 import { api } from './api/client'
 import { useAsync } from './api/useAsync'
 import Layout from './components/Layout'
+import TlsNotice from './components/TlsNotice'
 import { ErrorBox, Loading } from './components/ui'
 import ActivityPage from './pages/ActivityPage'
 import AdminPage from './pages/AdminPage'
@@ -33,6 +34,8 @@ function RequireAuth({ children }: { children: ReactElement }) {
 
 export default function App() {
   return (
+    <>
+    <TlsNotice />
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
@@ -54,5 +57,6 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   )
 }

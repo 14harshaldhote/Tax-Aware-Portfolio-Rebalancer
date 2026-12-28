@@ -16,3 +16,4 @@ reasoning matters more than the prose.
 | [0010](0010-quantum-safe-records-and-tls.md) | Quantum-safe signed records (ML-DSA) and HTTPS (ML-KEM hybrid) |
 | [0011](0011-post-quantum-links-inside-the-stack.md) | Post-quantum TLS (ML-KEM + ML-DSA) on every link inside the stack |
 | [0012](0012-signed-results-and-messages.md) | The services sign their results and queue messages with ML-DSA |
+| [0013](0013-hybrid-signatures-and-the-last-plain-links.md) | Hybrid ML-DSA + Ed25519 signatures, and post-quantum TLS on the last plain links |

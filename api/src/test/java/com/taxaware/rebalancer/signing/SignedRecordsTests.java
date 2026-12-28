@@ -75,7 +75,7 @@ class SignedRecordsTests extends IntegrationTestBase {
         long trade = buy(3);
         JsonNode record = record(trade, 200);
         assertThat(record.path("status").asText()).isEqualTo("SIGNED");
-        assertThat(record.path("algorithm").asText()).isEqualTo("ML-DSA-65");
+        assertThat(record.path("algorithm").asText()).isEqualTo("ML-DSA-65+ED25519");
         assertThat(record.path("content").path("quantity").asText()).isEqualTo("3");
         assertThat(record.path("content").path("price").asText()).isEqualTo("150");
 

@@ -15,5 +15,6 @@ RUN apk upgrade --no-cache && apk add --no-cache openssl
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY tls-selfsigned.sh /docker-entrypoint.d/05-tls-selfsigned.sh
 COPY --from=build /app/dist /usr/share/nginx/html
-ENV PUBLIC_HTTPS_PORT=443
+ENV PUBLIC_HTTPS_PORT=443 \
+    PUBLIC_TLS_GROUPS=X25519MLKEM768:X25519:secp256r1:secp384r1
 EXPOSE 80 443

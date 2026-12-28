@@ -5,7 +5,7 @@ Two additions protect what an advisory firm has to be able to prove for years:
 | What | In plain words | How |
 | --- | --- | --- |
 | **Quantum-safe HTTPS** | Traffic between the browser and the app can't be recorded now and decrypted later by a quantum computer | nginx offers the hybrid key exchange **X25519MLKEM768** (ML-KEM-768, FIPS 203, plus X25519) |
-| **Quantum-safe signed records** | Every trade, approval, yearly tax statement and audit checkpoint carries a signature, so a change made in the database is caught | **ML-DSA-65** signatures (FIPS 204), via Bouncy Castle |
+| **Quantum-safe signed records** | Every trade, approval, yearly tax statement and audit checkpoint carries a signature, so a change made in the database is caught | **Hybrid ML-DSA-65 (FIPS 204) + Ed25519** signatures, both checked, via Bouncy Castle |
 
 ## The truth about the database
 
@@ -15,7 +15,7 @@ record, or to the rows it describes, **show up**, because the attacker doesn't h
 | Danger | What protects against it |
 | --- | --- |
 | Someone breaks into the database | Parameterised queries, Postgres not published outside the compose network, least-privilege accounts, strong passwords |
-| Someone edits a trade, a lot closure or an approver | **ML-DSA signature** over the facts, checked against the rows before every report and download |
+| Someone edits a trade, a lot closure or an approver | **Hybrid ML-DSA + Ed25519 signature** over the facts, checked against the rows before every report and download |
 | Someone reads stolen data | Encrypted client fields (`FieldCipher`, AES-256-GCM) and encrypted backups |
 | Someone records traffic to decrypt later | **ML-KEM HTTPS** |
 
@@ -26,13 +26,13 @@ The private key is never stored in Postgres, so this works the same on any datab
 | Where | Why | Change |
 | --- | --- | --- |
 | Browser to nginx | Sign-ins, holdings and tax data can be recorded now and decrypted later | ML-KEM + X25519 |
-| Inside the stack (API, quant engine, worker, Postgres, Redis) | The same data crosses these links, and they leave the machine once the database or Redis is a cloud service | ML-KEM key exchange and ML-DSA certificates, mutual |
-| Proposals from the quant engine, queue messages | Whoever can write to Postgres or Redis could change a proposal before approval, or queue fake work | ML-DSA, per service key |
+| Inside the stack (nginx, API, quant engine, worker, Postgres, Redis) | The same data crosses these links, and they leave the machine once the database or Redis is a cloud service | ML-KEM key exchange and ML-DSA certificates, mutual |
+| Proposals from the quant engine, queue messages | Whoever can write to Postgres or Redis could change a proposal before approval, or queue fake work | ML-DSA + Ed25519, per service key |
 | Database backups | Kept for years and copied off the machine, so "record now, decrypt later" applies most of all | age to an ML-KEM-768 + X25519 key, private half offline ([operations.md](operations.md#backups)) |
-| Container images | Proves the image you run is the one CI built, with the parts its SBOM lists | ML-DSA over the SBOM manifest; cosign (ECDSA) on GHCR ([supply-chain.md](supply-chain.md)) |
-| Booked trades and approvals | A firm must prove for years who approved what, at what price | ML-DSA |
-| Yearly tax statement | An accountant relies on it without trusting the firm's server | ML-DSA |
-| Audit trail | Hash-chained already; a superuser could rebuild the chain, a signed checkpoint can't be rebuilt | ML-DSA |
+| Container images | Proves the image you run is the one CI built, with the parts its SBOM lists | ML-DSA + Ed25519 over the SBOM manifest; cosign (ECDSA, classical) on GHCR ([supply-chain.md](supply-chain.md)) |
+| Booked trades and approvals | A firm must prove for years who approved what, at what price | ML-DSA + Ed25519 |
+| Yearly tax statement | An accountant relies on it without trusting the firm's server | ML-DSA + Ed25519 |
+| Audit trail | Hash-chained already; a superuser could rebuild the chain, a signed checkpoint can't be rebuilt | ML-DSA + Ed25519 |
 | Passwords (BCrypt), field encryption (AES-256), session tokens (HMAC-SHA256) | Symmetric and hash-based: not broken by known quantum attacks | Leave |
 | TLS certificate, a future identity provider | Depend on certificate authorities and other companies | Leave, and say so |
 
@@ -83,7 +83,7 @@ Prometheus alert. `GET /api/v1/admin/integrity` checks everything at once, and r
 | Switch `record_required` off on a trade | Records already issued for the account are checked anyway; a deleted one leaves a gap |
 | Rebuild the hash-chained audit trail | The signed nightly checkpoint no longer matches |
 | Skip nginx and talk to Spring directly | Spring, the quant engine, Postgres and Redis have no published ports |
-| Listen on the network inside the stack | Every link there is TLS 1.3 with X25519MLKEM768 and ML-DSA certificates |
+| Listen on the network inside the stack | Every link there is TLS 1.3 with X25519MLKEM768 and ML-DSA certificates, nginx to the API included; the metrics scrapes use the same key exchange |
 | Pose as the quant engine, Postgres or Redis | Clients check the server's ML-DSA certificate against the internal authority and its host name |
 | Call the quant engine or queue a job in Redis from a container that shouldn't | Both require a client certificate from the internal authority; Redis has no plain port |
 | Take over the API server | **Not stopped:** whoever runs code there holds the key and can sign fakes. A separate signing service with its own key, limits and log reduces the damage (`RecordSigner` is the seam for it) |
@@ -93,7 +93,7 @@ Prometheus alert. `GET /api/v1/admin/integrity` checks everything at once, and r
 | If this fails | Use |
 | --- | --- |
 | ML-KEM is broken | X25519 is still in the hybrid, so traffic is no worse off than today |
-| ML-DSA is broken | SLH-DSA (FIPS 205, hash based, different maths, bigger signatures) is already allowed: make a new key with `RecordTool keygen k2 SLH-DSA-SHA2-128S` (see Keys) |
+| ML-DSA is broken | Every new signature is hybrid, so the Ed25519 half still has to be forged: a broken ML-DSA alone forges nothing, against anyone without a quantum computer. To get post-quantum strength back, SLH-DSA (FIPS 205, hash based, different maths, bigger signatures) is already allowed: make a new key with `RecordTool keygen k2 SLH-DSA-SHA2-128S` (see Keys) |
 | A key is stolen | Make a new key id, switch to it, keep the old public key only to read history; review records signed since the theft against broker statements |
 | Signing is down | The trade is still booked; its record is kept as PENDING and signed within a minute of signing coming back, but only if the facts still match. Downloads answer 503 meanwhile |
 
@@ -173,6 +173,8 @@ every client and server is ours: TLS 1.3 and the hybrid group only.
 | API to quant engine | uvicorn (OpenSSL 3.5) | ML-DSA certificate, name `quant` | client certificate from the internal authority |
 | API, worker, seed job to Postgres 18 | Postgres, `ssl_groups=X25519MLKEM768`, `hostssl` only | ML-DSA certificate, name `postgres` (`verify-full`) | password (SCRAM) |
 | API, quant engine, worker to Redis | Redis, TLS port only | ML-DSA certificate, name `redis` | client certificate (Redis's only authentication here) |
+| nginx to the API | Spring on 8443 (Bouncy Castle TLS in Tomcat); plain 8080 listens on 127.0.0.1 only | ML-DSA certificate, name `api` | the API's own sign-in |
+| Prometheus to the API and the quant engine | API 8443, quant engine 9100 | ECDSA certificate from the metrics authority (see below) | nothing: metrics only |
 
 - **The authority:** `ops/pki/make-internal-certs.sh`, run once by the `pki` service, makes an
   ML-DSA-65 certificate authority and one certificate per service in the `pki` volume. Each service
@@ -186,17 +188,27 @@ every client and server is ours: TLS 1.3 and the hybrid group only.
   `OPENSSL_CONF`) takes away everything but TLS 1.3 and the hybrid group.
 - **Two catches:** libpq's SCRAM channel binding needs a hash from the certificate's signature, and
   ML-DSA has none, so Python clients set `channel_binding=disable` (the certificate is still checked
-  in full). Prometheus's Go TLS can't check ML-DSA certificates yet, so the quant engine serves its
-  metrics on a plain port (9100) inside the network.
-- **Left as it is:** nginx to the API is plain HTTP inside the network. Serving TLS from Spring with
-  ML-KEM would need Bouncy Castle inside Tomcat; until Java's own TLS supports ML-KEM, nginx and the
-  API should run side by side on one host (or in one pod).
+  in full). Prometheus's Go TLS can't check ML-DSA certificates yet: see the metrics links below.
+- **nginx to the API:** `pqtls/ServerTls` gives Tomcat a Bouncy Castle TLS context for an extra
+  HTTPS connector on 8443 (`rebalancer.server-tls`), TLS 1.3 and X25519MLKEM768 only. nginx checks
+  the API's ML-DSA certificate against the internal authority (`proxy_ssl_verify`, signature
+  algorithms `mldsa65:mldsa87:mldsa44`). The plain port 8080 listens on 127.0.0.1 only, for the
+  container's health check.
+- **The metrics links:** Prometheus (v3, `GODEBUG=tlsmlkem=1`) scrapes the API on 8443 and the
+  quant engine on 9100 with the X25519MLKEM768 key exchange, so nothing scraped can be recorded now
+  and decrypted later. Go's TLS can't check ML-DSA certificates yet, so both servers also hold an
+  ECDSA certificate from a separate **metrics authority** (in the `pki` volume, signs nothing else),
+  and a client that only offers ECDSA signatures gets that one. Only who the server is gets proven
+  classically on these links. When Go can check ML-DSA, drop the metrics authority.
+- **Tracing** (the optional Jaeger link) is plain HTTP inside the network: it carries timings and
+  request paths, not client data.
 
 ## Signed results and queue messages
 
 TLS protects a link, not what is stored at either end or what waits in Redis. So the services also
-sign the data itself with **ML-DSA-65**, each with its own key from the `pki` service (`/pki/keys`;
-each service gets its private key as `sign.key` and every public key under `trusted/`). The quant
+sign the data itself with a **hybrid ML-DSA-65 + Ed25519** signature (see below), each with its own
+key from the `pki` service (`/pki/keys`; each service gets its private key as `sign.key` and every
+public key under `trusted/`, each file holding the ML-DSA block then the Ed25519 block). The quant
 engine and its worker sign as `quant`, the API as `api`.
 
 - **Results:** the quant engine signs each solved proposal together with the run id, portfolio id,
@@ -219,8 +231,27 @@ engine and its worker sign as `quant`, the API as `api`.
   turns both on; with them off nothing is signed or checked.
 
 `ops/tls/check-quantum-safe-tls.sh` checks all of this against the running stack: each server
-negotiates X25519MLKEM768 with an ML-DSA certificate, and each refuses a plain connection, a
-classical-only client and a client without a certificate.
+negotiates X25519MLKEM768 with an ML-DSA certificate (ECDSA on the metrics links), and each refuses
+a plain connection, a classical-only client and a client without a certificate.
+
+## Hybrid signatures
+
+New keys sign with **ML-DSA-65 and Ed25519 together** (`ML-DSA-65+ED25519`): both signatures over
+the same bytes, joined as a 4-byte big-endian length, the ML-DSA part, then the Ed25519 part, and a
+signature counts only if both parts verify. The same rule holds for records, proposals, queue
+messages and the release manifest.
+
+- **Why:** ML-DSA protects against a quantum computer; Ed25519 has had decades of attacks. If a flaw
+  turns up in ML-DSA (it is new maths, and new implementations), the Ed25519 half still has to be
+  forged, which today nobody can. Breaking these records needs both a working quantum computer and a
+  flaw in ML-DSA.
+- **No downgrade:** the algorithm comes from the key, never from the record or message. A key that
+  is hybrid only verifies hybrid signatures; a lone ML-DSA signature, a cut-off signature or either
+  half from another key is refused (`HybridSignatureTest`, `HybridServiceKeysTest`,
+  `tests/test_signing.py`).
+- **Older keys:** a record signed with a plain ML-DSA-65 key keeps verifying with that key, and a
+  `pki` volume made before this change gets the Ed25519 half added on the next start.
+- **Size:** 3,377 bytes a signature (3,309 for ML-DSA-65, 64 for Ed25519, 4 for the length).
 
 ## Tests
 
