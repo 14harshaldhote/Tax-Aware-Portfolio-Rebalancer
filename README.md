@@ -101,12 +101,19 @@ This app does it automatically, and a person still approves every trade.
         ▼
  Spring Boot API (Java) ─── mutual TLS, ML-KEM + ML-DSA ──▶ Quant engine (Python)
    owns lots, trades, approvals,                        risk model, harvest scan,
-   tax rules and the audit trail;                       optimizer, backtest
-   signs records with ML-DSA                                   │
-        │                                                      ▼
-        ▼                                       Redis (cache and a job queue)
- PostgreSQL 18 (all records, signed records)
-   every link inside: TLS 1.3, X25519MLKEM768, ML-DSA certificates
+   tax rules and the audit trail;                       optimizer, backtest;
+   signs records with ML-DSA and                        signs every proposal it
+   checks the engine's signature                        solves with ML-DSA
+        │                                                      │
+        ▼                                                      ▼
+ PostgreSQL 18 (all records,                    Redis (cache and a job queue;
+   signed records)                                every message ML-DSA signed)
+        │
+        ▼
+ Backup job: pg_dump encrypted with age to an offline ML-KEM key
+
+ Every link inside: TLS 1.3, X25519MLKEM768, ML-DSA certificates from the stack's own authority.
+ Every image built in CI ships with an SBOM, and the list of them is signed with ML-DSA.
 ```
 
 1. **Prices and holdings** are stored in PostgreSQL: 50 large US stocks, the benchmark index, and
@@ -114,12 +121,16 @@ This app does it automatically, and a person still approves every trade.
 2. **The quant engine** works out how risky the portfolio is against the index (tracking error),
    which losses can be harvested, and what to trade. The optimizer weighs *tracking error* against
    *tax cost*, lot by lot.
-3. **An advisor asks for a proposal.** The request goes on a queue, a worker solves it in the
-   background, and the advisor sees the suggested sells (by lot) and buys.
-4. **A different person approves it.** Only then does the API book the trades, update the lots and
-   record everything in the audit trail.
+3. **An advisor asks for a proposal.** The request goes on a queue as a signed message, a worker
+   solves it in the background and signs the result, and the advisor sees the suggested sells (by
+   lot) and buys.
+4. **A different person approves it.** The API first checks the engine's signature, so a proposal
+   changed in the database can't be approved. Only then does it book the trades, update the lots
+   and record everything in the audit trail.
 5. **Each trade and the approval are signed** in the same step. Before a tax report or a download,
    the signatures are checked and the signed facts are compared with the database.
+6. **Backups** are encrypted to a post-quantum key that never sits on the server, and CI restores
+   one on every run to prove it works.
 
 ## The benefit
 
