@@ -23,7 +23,7 @@ project works.
 | Wash-sale rule | Not modelled | Yes | **Across every account in the household**, including the loss that is lost for good when an IRA buys it back |
 | Tax alpha reported | Not applicable | Usually before liquidation only | **Both**: before and after selling everything at the end, so deferral isn't sold as saving |
 | Trade controls | None | Yes, behind closed doors | **Four-eyes approval, tamper-evident audit chain, idempotent APIs**, all in the open |
-| Ready for quantum computers | No | Rarely said | **Quantum-safe HTTPS (ML-KEM) and quantum-safe signed records (ML-DSA)** that a client or auditor can check without trusting the firm |
+| Ready for quantum computers | No | Rarely said | **Quantum-safe end to end:** ML-KEM HTTPS and links inside the stack, ML-DSA signed records, proposals and messages, post-quantum encrypted backups and signed image SBOMs |
 | Can you read the code? | Yes | No | **Yes** |
 
 What you can see working in the screenshots below:
@@ -40,6 +40,9 @@ What you can see working in the screenshots below:
   tax statement and a nightly audit checkpoint is signed with ML-DSA, the post-quantum signature
   standard. If anyone edits a price, a lot or an approver in the database, the tax report and the
   download stop and an alert fires.
+- **Quantum-safe inside too.** Every link between the services uses post-quantum TLS, the quant
+  engine signs its proposals and every queue message is signed, backups are encrypted to an
+  offline post-quantum key, and every image ships with a signed list of what is in it.
 
 ## The problem it solves
 
@@ -200,5 +203,7 @@ Redis · Docker · GitHub Actions and Azure Pipelines
 - [Quant methodology](docs/quant-methodology.md): the maths behind the optimizer, risk model and backtest
 - [Walkthrough](docs/walkthrough.md): a guided tour of the app
 - [Quantum-safe records and HTTPS](docs/signed-records.md): what is signed, how a check works,
-  how someone may try to get around it, keys, backups and the TLS check
+  how someone may try to get around it, keys, the links inside the stack and the TLS check
+- [Backups](docs/operations.md#backups): post-quantum encrypted backups, the key and the restore drill
+- [Supply chain](docs/supply-chain.md): SBOMs, the ML-DSA signed release manifest and signed images
 - [Design decisions](docs/adr/README.md): why each technical choice was made
