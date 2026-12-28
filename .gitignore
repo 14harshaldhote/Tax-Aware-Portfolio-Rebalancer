@@ -37,3 +37,8 @@ htmlcov/
 web/test-results/
 web/playwright-report/
 .pki/
+
+# Backup recipients (public) and never any age identity
+backup-keys/
+*.dump.age
+backup-identity.txt

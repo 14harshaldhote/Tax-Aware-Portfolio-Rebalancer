@@ -78,8 +78,34 @@ signed within a minute of signing coming back, as long as the facts haven't chan
 | Record signing key (ML-DSA-65) | `SIGNING_CURRENT_KEY_ID`, `SIGNING_PRIVATE_KEY`, public keys under `REBALANCER_SIGNING_KEYS_<ID>_*` | Make `k2` with `RecordTool keygen`, list its public key, switch the current id, and keep `k1`'s public key so old records verify. If a key leaks, do the same at once and review records signed since. See [signed-records.md](signed-records.md) |
 | TLS certificate | mounted at `/etc/nginx/tls` in the web container | Replace the files and restart `web`. Without them a self-signed one is made |
 | Internal certificates (ML-DSA-65) | the `pki` volume, made by the `pki` service | Each start renews any that expire within 30 days (they last a year). To replace the authority itself, remove the volume (`docker volume rm <project>_pki`) and start again: every certificate is reissued |
+| Service signing keys (ML-DSA-65) | `/pki/keys` in the `pki` volume | Delete `/pki/keys/<id>.key` and `.pub` and restart the stack; each service gets the new key and every public key |
+| Backup key (age, ML-KEM-768 + X25519) | public recipient in `BACKUP_RECIPIENTS` or `backup-keys/recipients.txt`; the identity is offline | Make a new pair, add its recipient next to the old one, and keep the old identity for as long as you keep backups made with it |
 
 The defaults in `application.yml` are for local use only.
+
+## Backups
+
+Backups are encrypted to **post-quantum keys only**: age with a hybrid ML-KEM-768 + X25519
+recipient (`age1pq1...`). A dump kept for years must stay unreadable even to someone who copies it
+now and has a quantum computer later. The job refuses a classical (`age1...`) recipient.
+
+1. **Make the key once, off the server:**
+   `docker compose --profile backup run --rm --entrypoint make-backup-key.sh backup > backup-identity.txt`.
+   Keep `backup-identity.txt` offline, in two places. That file is the only way to read a backup.
+2. **Give the server the public half:** put the printed `age1pq1...` recipient in
+   `backup-keys/recipients.txt` (one per line, several allowed) or in `BACKUP_RECIPIENTS`.
+3. **Back up on a schedule** (cron, a Kubernetes CronJob):
+   `docker compose --profile backup run --rm backup`. It streams `pg_dump` over the internal TLS
+   into `age`, so no plain dump is written anywhere. Each run writes
+   `rebalancer-<UTC time>.dump.age` and a `.sha256` to the `backups` volume and keeps the newest
+   `BACKUP_KEEP` (14). Copy that volume off the machine.
+4. **Restore:** `restore.sh BACKUP.dump.age backup-identity.txt [database]` in the same image. It
+   checks the checksum, decrypts and runs `pg_restore`.
+
+CI runs `backup-drill` after the end-to-end tests. It makes a throwaway key, backs the seeded
+database up, checks the file is encrypted to an ML-KEM recipient, that another key can't open it
+and a changed file isn't restored, then restores it into a scratch database and compares every
+table's row count.
 
 ## Logs worth grepping
 
