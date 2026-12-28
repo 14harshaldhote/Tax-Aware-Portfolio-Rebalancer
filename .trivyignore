@@ -6,3 +6,6 @@
 # 47890 is stream corruption in Server-Sent Events rendered through views; the API sends no SSE.
 CVE-2026-47884 exp:2027-03-31
 CVE-2026-47890 exp:2027-03-31
+# 59313 is stream corruption in Server-Sent Events, also fixed only in 7.0.9; the API has no
+# SseEmitter or text/event-stream endpoint (checked 2026-12-28).
+CVE-2026-59313 exp:2027-03-31
