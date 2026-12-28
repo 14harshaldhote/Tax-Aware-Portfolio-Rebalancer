@@ -20,6 +20,7 @@ afterEach(() => { vi.unstubAllGlobals(); setSession(null) })
 
 it('shows value, this year’s tax savings and the gains budget, and lets an advisor change the budget', async () => {
   const calls = mockApi({
+    '/flags': { portfolioId: 1, asOf: '2026-11-30', flags: [] },
     '/gain-budget': ytd({ gainBudget: 20_000, budgetUsed: 0.9, netGains: 18_000 }),
     '/tax-ytd': ytd(),
     '/holdings': [holding(1, 'AAPL', 300), holding(2, 'XOM', -120)],
@@ -56,6 +57,7 @@ it('shows value, this year’s tax savings and the gains budget, and lets an adv
 
 it('says when no gains budget is set', async () => {
   mockApi({
+    '/flags': { portfolioId: 1, asOf: '2026-11-30', flags: [] },
     '/tax-ytd': ytd({ gainBudget: null, budgetUsed: null, netGains: 5000 }), '/holdings': [], '/history': [],
     '/risk': { trackingError: 0.02 }, '/attribution': { sectors: [] }, '/rebalance-check': check(1, 0.02), '/portfolios/1': portfolio,
   })

@@ -118,6 +118,9 @@ services:
       SPRING_DATASOURCE_PASSWORD: rebalancer
       SPRING_DATA_REDIS_HOST: redis
       QUANT_BASE_URL: https://quant:8000
+      # Claude for plain-words explanations and questions (docs/ai.md). Empty: the built-in wording answers.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-claude-opus-5-6}
       REBALANCER_INTERNAL_TLS_ENABLED: "true"
       REBALANCER_INTERNAL_TLS_CA_FILE: /pki/ca.crt
       REBALANCER_INTERNAL_TLS_CERT_FILE: /pki/tls.crt

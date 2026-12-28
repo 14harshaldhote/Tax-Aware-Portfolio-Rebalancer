@@ -1,4 +1,5 @@
 import { useParams } from 'react-router-dom'
+import { TaxLetterCard } from '../components/Assistant'
 import { api } from '../api/client'
 import { useAsync } from '../api/useAsync'
 import type { CorporateAction, TaxYear } from '../api/types'
@@ -47,6 +48,8 @@ export default function TaxPage() {
             hint={current.washSaleLostInIra > 0 ? `${money(current.washSaleLostInIra)} lost to IRA purchases` : null} />
         </div>
       )}
+
+      {current && <div className="mt-6"><TaxLetterCard pid={pid} year={current.year} /></div>}
 
       <div className="card mt-6 overflow-x-auto p-0">
         <h2 className="px-5 pt-4 card-title">Netting by year</h2>

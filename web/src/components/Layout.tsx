@@ -13,6 +13,7 @@ const tabs: { to: string; label: string; icon: IconName }[] = [
   { to: 'harvest', label: 'Harvest', icon: 'harvest' },
   { to: 'optimize', label: 'Optimize', icon: 'optimize' },
   { to: 'transition', label: 'Transition', icon: 'transition' },
+  { to: 'charts', label: 'Charts', icon: 'layers' },
   { to: 'backtest', label: 'Backtest', icon: 'backtest' },
   { to: 'taxes', label: 'Taxes', icon: 'taxes' },
   { to: 'activity', label: 'Activity', icon: 'activity' },
@@ -34,7 +35,7 @@ export default function Layout() {
 
   return (
     <div className="flex min-h-screen">
-      <div className="w-60 shrink-0 border-r border-white/[0.06] bg-[#05080d]">
+      <div className="glass w-60 shrink-0 border-y-0 border-l-0 shadow-none">
       <aside className="sticky top-0 flex h-screen flex-col px-3 py-5 text-slate-600">
         <div className="flex items-center gap-2.5 px-2">
           <Logo />
@@ -75,7 +76,7 @@ export default function Layout() {
       </div>
 
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-canvas/70 backdrop-blur-xl">
+        <header className="sticky top-0 z-20 border-b border-white/[0.06] bg-[rgba(11,18,32,0.55)] backdrop-blur-[16px] backdrop-saturate-150">
           <div className="mx-auto flex max-w-[1400px] items-center gap-4 px-8 py-3">
             {clients.data && <ClientSwitcher clients={clients.data} pid={pid} />}
             <div className="ml-auto"><UserMenu /></div>

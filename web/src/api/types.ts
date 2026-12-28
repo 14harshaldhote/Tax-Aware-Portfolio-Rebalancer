@@ -512,3 +512,85 @@ export interface PreTrade {
   ready: boolean
   checks: PreTradeCheck[]
 }
+
+/** One held security's daily closes; `closes[i]` is the close on `dates[i]`, null if it did not trade. */
+export interface SecurityPrices {
+  securityId: number
+  ticker: string
+  name: string
+  sector: string
+  quantity: number
+  closes: (number | null)[]
+}
+
+export interface PriceHistory {
+  portfolioId: number
+  dates: string[]
+  securities: SecurityPrices[]
+  /** The portfolio's index as a level that starts at 100. */
+  index: (number | null)[]
+}
+
+// Plain-words help (docs/ai.md). "source" says who wrote the text: Claude, or the built-in template.
+export type AiSource = 'CLAUDE' | 'TEMPLATE'
+
+export interface Flag {
+  kind: 'SWINGS' | 'BIG_MOVE' | 'DRIFT' | 'CONCENTRATION'
+  severity: 'INFO' | 'WARN'
+  ticker: string | null
+  title: string
+  detail: string
+  numbers: Record<string, number>
+}
+
+export interface Flags {
+  portfolioId: number
+  asOf: string | null
+  flags: Flag[]
+}
+
+export interface ExplanationNote {
+  id: number
+  runId: number
+  text: string
+  source: AiSource
+  status: 'DRAFT' | 'APPROVED'
+  edited: boolean
+  createdBy: number
+  createdAt: string
+  approvedBy: number | null
+  approvedAt: string | null
+  heldBackReason: string | null
+}
+
+export interface Explanation {
+  note: ExplanationNote | null
+  canDraft: boolean
+  canEdit: boolean
+  canApprove: boolean
+  claude: boolean
+}
+
+export interface TaxLetter {
+  year: number
+  text: string
+  source: AiSource
+  model: string | null
+  heldBackReason: string | null
+  logId: number
+}
+
+export interface AskAnswer {
+  question: string
+  text: string
+  source: AiSource
+  model: string | null
+  heldBackReason: string | null
+  toolsUsed: string[]
+  logId: number
+}
+
+export interface AssistantStatus {
+  claude: boolean
+  model: string
+}

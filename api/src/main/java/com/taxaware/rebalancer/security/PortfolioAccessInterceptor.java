@@ -28,7 +28,7 @@ public class PortfolioAccessInterceptor implements HandlerInterceptor {
     private static final Pattern PORTFOLIO = Pattern.compile("^/api/v\\d+/portfolios/(\\d+)(/.*)?$");
     private static final Pattern RUN = Pattern.compile("^/api/v1/optimizations/(\\d+)(/.*)?$");
     /** POSTs that compute something but change nothing. */
-    private static final List<String> READ_ONLY_POSTS = List.of("/transition-plan");
+    private static final List<String> READ_ONLY_POSTS = List.of("/transition-plan", "/tax-letter", "/ask");
 
     private final JdbcTemplate jdbc;
 

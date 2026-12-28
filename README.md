@@ -300,6 +300,8 @@ Redis · Docker · GitHub Actions and Azure Pipelines
   scaling, testing and code quality
 - [Quant methodology](docs/quant-methodology.md): the maths behind the optimizer, risk model and backtest
 - [Walkthrough](docs/walkthrough.md): a guided tour of the app
+- [Plain-words help](docs/ai.md): unusual-activity flags, trade explanations an approver signs off, tax
+  letters and questions, with every number Claude writes checked against the data.
 - [Quantum-safe records and HTTPS](docs/signed-records.md): what is signed, how a check works,
   how someone may try to get around it, keys, the links inside the stack and the TLS check
 - [Backups](docs/operations.md#backups): post-quantum encrypted backups, the key and the restore drill
