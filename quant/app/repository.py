@@ -186,14 +186,24 @@ def save_run_result(
     tax_saved: float,
     based_on_version: int | None = None,
     owner: str | None = None,
+    signed: tuple | None = None,
 ) -> bool:
-    """Store a solved proposal. With an owner, only if that worker still holds the claim. True if stored."""
+    """Store a solved proposal. With an owner, only if that worker still holds the claim. True if stored.
+
+    signed = (exact signed bytes, ML-DSA signature, key id) from signing.sign_result: the API checks
+    it before showing or approving the proposal.
+    """
+    envelope, signature, key_id = signed if signed else (None, None, None)
     sql = (
         "UPDATE optimization_run SET status = 'COMPLETED', result = CAST(:r AS jsonb), "
         "tracking_error_before = :tb, tracking_error_after = :ta, est_tax_cost = :tc, est_tax_saved = :ts, "
-        "based_on_version = :v, completed_at = now(), error = NULL WHERE id = :id"
+        "based_on_version = :v, result_signed = :rs, result_signature = :sig, result_key_id = :kid, "
+        "completed_at = now(), error = NULL WHERE id = :id"
     )
     params = {
+        "rs": envelope,
+        "sig": signature,
+        "kid": key_id,
         "r": result_json,
         "tb": te_before,
         "ta": te_after,

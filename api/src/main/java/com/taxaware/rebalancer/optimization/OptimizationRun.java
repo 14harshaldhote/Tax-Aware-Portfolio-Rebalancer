@@ -67,6 +67,16 @@ public class OptimizationRun {
 
     private String error;
 
+    /** The quant engine's signed envelope for the result, its ML-DSA signature and key id (V12). */
+    @Column(name = "result_signed", updatable = false, insertable = false)
+    private byte[] resultSigned;
+
+    @Column(name = "result_signature", updatable = false, insertable = false)
+    private byte[] resultSignature;
+
+    @Column(name = "result_key_id", updatable = false, insertable = false)
+    private String resultKeyId;
+
     @Column(name = "created_at", insertable = false, updatable = false)
     private OffsetDateTime createdAt;
 
@@ -131,6 +141,12 @@ public class OptimizationRun {
     public BigDecimal getEstTaxCost() { return estTaxCost; }
     public BigDecimal getEstTaxSaved() { return estTaxSaved; }
     public String getResult() { return result; }
+
+    public byte[] getResultSigned() { return resultSigned == null ? null : resultSigned.clone(); }
+
+    public byte[] getResultSignature() { return resultSignature == null ? null : resultSignature.clone(); }
+
+    public String getResultKeyId() { return resultKeyId; }
     public String getError() { return error; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getCompletedAt() { return completedAt; }

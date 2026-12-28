@@ -14,6 +14,11 @@ x-internal-tls-python: &internal-tls-python
   TLS_CERT_FILE: /pki/tls.crt
   TLS_KEY_FILE: /pki/tls.key
   OPENSSL_CONF: /etc/rebalancer/openssl-internal.cnf
+  # ML-DSA-65 signatures on results and queue messages (app/signing.py). The quant engine and its
+  # worker sign as "quant"; trusted/ holds the public keys of every service.
+  SIGNING_KEY_ID: quant
+  SIGNING_KEY_FILE: /pki/sign.key
+  TRUSTED_KEYS_DIR: /pki/trusted
 
 services:
   # Makes the internal certificate authority and one ML-DSA certificate per service, once, into the
@@ -115,6 +120,11 @@ services:
       REBALANCER_INTERNAL_TLS_CA_FILE: /pki/ca.crt
       REBALANCER_INTERNAL_TLS_CERT_FILE: /pki/tls.crt
       REBALANCER_INTERNAL_TLS_KEY_FILE: /pki/tls.key
+      # Every queue message signed with ML-DSA, and only proposals signed by the quant engine shown or approved.
+      REBALANCER_SERVICE_KEYS_ENABLED: "true"
+      REBALANCER_SERVICE_KEYS_KEY_ID: api
+      REBALANCER_SERVICE_KEYS_KEY_FILE: /pki/sign.key
+      REBALANCER_SERVICE_KEYS_TRUSTED_DIR: /pki/trusted
       JWT_SECRET: ${JWT_SECRET:-compose-demo-secret-change-me-0123456789}
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces   # spans to Jaeger
       # Signed records: with no SIGNING_PRIVATE_KEY a development key is made once and kept on the

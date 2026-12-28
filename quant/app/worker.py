@@ -34,7 +34,7 @@ from typing import cast
 
 import redis
 
-from app import db, events, repository
+from app import db, events, repository, signing
 from app.main import OptimizeRequest, RunNotOwned, run_optimization
 
 GROUP = "quant"
@@ -99,8 +99,10 @@ def deliveries(r: redis.Redis, message_id: str) -> int:
     return int(entries[0]["times_delivered"]) if entries else 0
 
 
-def park(r: redis.Redis, message_id: str, fields: dict[str, str], consumer: str, reason: str) -> None:
-    """Move a message to the dead-letter stream and fail its run if it is still open."""
+def park(
+    r: redis.Redis, message_id: str, fields: dict[str, str], consumer: str, reason: str, fail_run: bool = True
+) -> None:
+    """Move a message to the dead-letter stream and (unless it was refused as forged) fail its run."""
     events.publish(
         r,
         events.OPTIMIZATION_REQUESTED + events.DEAD_LETTER_SUFFIX,
@@ -112,6 +114,9 @@ def park(r: redis.Redis, message_id: str, fields: dict[str, str], consumer: str,
             "dlq_parked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         },
     )
+    if not fail_run:
+        log.error("Parked %s on the dead-letter stream: %s", message_id, reason)
+        return
     try:
         with db.get_engine().begin() as conn:
             repository.fail_open_run(conn, int(fields["run_id"]), f"Gave up: {reason}"[:500])
@@ -136,6 +141,10 @@ def process_batch(r: redis.Redis, consumer: str, block_ms: int = 5000) -> int:
     for message_id, fields in messages:
         if fields and message_id in redelivered and (n := deliveries(r, message_id)) > MAX_DELIVERIES:
             park(r, message_id, fields, consumer, f"delivered {n} times without success")
+        elif fields and (refused := signing.check_message(r, stream, message_id, fields, allowed={"api"})):
+            # Not from the API, changed on the way, or a copy of one already handled: never solve it.
+            signing.alert("FORGED_MESSAGE", f"{stream} {message_id} refused: {refused}")
+            park(r, message_id, fields, consumer, f"refused: {refused}", fail_run=False)
         elif fields:  # a trimmed message comes back with no fields; just acknowledge it
             try:
                 handle(r, fields, consumer)

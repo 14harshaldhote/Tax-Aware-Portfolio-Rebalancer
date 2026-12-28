@@ -18,6 +18,7 @@ import logging
 
 import redis
 
+from app import signing
 from app.config import get_settings
 
 OPTIMIZATION_REQUESTED = "optimization.requested"
@@ -49,9 +50,8 @@ def client() -> redis.Redis:
 
 def publish(r: redis.Redis, stream: str, fields: dict[str, object]) -> str:
     """XADD with approximate trimming. Values are sent as strings (streams store strings)."""
-    message_id = r.xadd(
-        stream, {k: "" if v is None else str(v) for k, v in fields.items()}, maxlen=MAX_LEN, approximate=True
-    )
+    values = signing.sign_message(stream, {k: "" if v is None else str(v) for k, v in fields.items()})
+    message_id = r.xadd(stream, values, maxlen=MAX_LEN, approximate=True)
     return str(message_id)
 
 

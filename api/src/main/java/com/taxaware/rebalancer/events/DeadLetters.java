@@ -1,6 +1,8 @@
 package com.taxaware.rebalancer.events;
 
+import com.taxaware.rebalancer.common.ConflictException;
 import com.taxaware.rebalancer.common.NotFoundException;
+import com.taxaware.rebalancer.servicekeys.MessageSigning;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +32,8 @@ public class DeadLetters {
 
     private static final Logger log = LoggerFactory.getLogger(DeadLetters.class);
     private static final String META = "dlq_";
+    /** The start of the error of a message refused for its signature (here or by the quant worker). */
+    public static final String REFUSED = "refused: ";
 
     public record DeadLetter(String id, String stream, String originalId, String error, String parkedBy,
                              Map<String, String> fields) {
@@ -74,7 +78,8 @@ public class DeadLetters {
     }
 
     /**
-     * Send a parked message back to its stream (without the dlq_ fields) and delete it from the
+     * Send a parked message back to its stream (without the dlq_ fields, signed afresh by the API) and
+     * delete it from the
      * dead-letter stream. Safe for optimization.requested: the worker's claim skips a run that was
      * already solved, so replaying something already handled does nothing.
      */
@@ -85,10 +90,17 @@ public class DeadLetters {
         if (found == null || found.isEmpty()) {
             throw new NotFoundException("No dead letter " + id + " on " + dlq(stream));
         }
+        Map<Object, Object> parked = found.getFirst().getValue();
+        if (String.valueOf(parked.get(META + "error")).startsWith(REFUSED)) {
+            // Replaying would sign it with the API's key and make a forged message genuine.
+            throw new ConflictException("Dead letter " + id + " was refused as forged or replayed ("
+                    + parked.get(META + "error") + "); it cannot be replayed");
+        }
         Map<String, String> original = new LinkedHashMap<>();
-        found.getFirst().getValue().forEach((k, v) -> {
-            if (!String.valueOf(k).startsWith(META)) {
-                original.put(String.valueOf(k), String.valueOf(v));
+        parked.forEach((k, v) -> {
+            String key = String.valueOf(k);
+            if (!key.startsWith(META) && !MessageSigning.FIELDS.contains(key)) {
+                original.put(key, String.valueOf(v));
             }
         });
         RecordId newId = streams.publish(stream, original);

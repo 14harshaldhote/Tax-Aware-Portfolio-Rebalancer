@@ -15,7 +15,7 @@ from prometheus_client import Counter, Histogram, make_asgi_app, start_http_serv
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
-from app import analytics, backtest, db, harvest, market_data, optimizer, problem, repository, risk
+from app import analytics, backtest, db, harvest, market_data, optimizer, problem, repository, risk, signing
 from app.config import get_settings
 
 LOOKBACK_DAYS = 252  # one year of trading days for covariance and correlation
@@ -413,17 +413,19 @@ def run_optimization(req: OptimizeRequest, worker: str | None = None) -> Optimiz
         portfolio_id=req.portfolio_id, as_of=prob.as_of, lambda_tax=req.lambda_tax, **asdict(result)
     )
     if req.run_id is not None:
+        result_json = response.model_dump_json()
         with engine.begin() as conn:
             saved = repository.save_run_result(
                 conn,
                 req.run_id,
-                response.model_dump_json(),
+                result_json,
                 result.tracking_error_before,
                 result.tracking_error_after,
                 result.est_tax_cost,
                 -min(result.est_tax_cost, 0.0),
                 based_on_version=prob.portfolio_version,
                 owner=worker,
+                signed=signing.sign_result(req.run_id, req.portfolio_id, prob.portfolio_version, result_json),
             )
         if not saved:
             raise RunNotOwned(req.run_id)
