@@ -512,3 +512,21 @@ export interface PreTrade {
   ready: boolean
   checks: PreTradeCheck[]
 }
+
+/** One held security's daily closes; `closes[i]` is the close on `dates[i]`, null if it did not trade. */
+export interface SecurityPrices {
+  securityId: number
+  ticker: string
+  name: string
+  sector: string
+  quantity: number
+  closes: (number | null)[]
+}
+
+export interface PriceHistory {
+  portfolioId: number
+  dates: string[]
+  securities: SecurityPrices[]
+  /** The portfolio's index as a level that starts at 100. */
+  index: (number | null)[]
+}

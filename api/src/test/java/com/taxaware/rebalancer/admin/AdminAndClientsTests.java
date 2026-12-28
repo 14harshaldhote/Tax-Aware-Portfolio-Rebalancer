@@ -105,6 +105,19 @@ class AdminAndClientsTests extends IntegrationTestBase {
                 .andExpect(status().isBadRequest());
     }
 
+    @Test
+    void pricesLineUpEveryHoldingOnOneDateAxisNextToTheIndex() throws Exception {
+        mvc.perform(get("/api/v1/portfolios/{id}/prices?days=1830", portfolio).with(asUser(chen, Role.CLIENT)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dates[0]").isString())
+                .andExpect(jsonPath("$.securities[0].ticker").value("AAPL"))
+                .andExpect(jsonPath("$.securities[0].quantity").value(10))
+                .andExpect(jsonPath("$.securities[0].closes.length()").value(org.hamcrest.Matchers.greaterThan(1)))
+                .andExpect(jsonPath("$.index[0]").value(100.0));
+        mvc.perform(get("/api/v1/portfolios/{id}/prices?days=5", portfolio).with(asUser(chen, Role.CLIENT)))
+                .andExpect(status().isBadRequest());
+    }
+
     private long userId(String email) {
         return jdbc.queryForObject("SELECT id FROM app_user WHERE email = ?", Long.class, email);
     }

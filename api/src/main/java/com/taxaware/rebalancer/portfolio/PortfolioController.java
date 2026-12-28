@@ -22,10 +22,21 @@ public class PortfolioController {
 
     private final PortfolioService service;
     private final PortfolioHistoryService history;
+    private final PriceHistoryService prices;
 
-    public PortfolioController(PortfolioService service, PortfolioHistoryService history) {
+    public PortfolioController(PortfolioService service, PortfolioHistoryService history, PriceHistoryService prices) {
         this.service = service;
         this.history = history;
+        this.prices = prices;
+    }
+
+    @GetMapping("/{id}/prices")
+    @Operation(summary = "Daily closes of every held security over the last N days, plus the index level from 100")
+    public PriceHistoryService.PriceHistory prices(
+            @PathVariable long id,
+            @RequestParam(defaultValue = "730") @jakarta.validation.constraints.Min(30)
+            @jakarta.validation.constraints.Max(1830) int days) {
+        return prices.prices(id, days);
     }
 
     @GetMapping("/{id}/history")

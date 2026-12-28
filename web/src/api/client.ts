@@ -1,7 +1,7 @@
 import type {
   ApprovalResult, AuditEvent, Attribution, Backtest, BacktestTrigger, CharityPlan, Exclusion, Frontier, HarvestScan,
   Holding, LotView, PortfolioSummary, RebalanceCheck, Restriction, Run, Security, TrackingError, TradeOptions, TradeView,
-  TransitionPlan, TaxSummary, WashSale, CorporateAction, Client, HistoryPoint, AdminUser, RoleInfo, AuditVerification,
+  TransitionPlan, TaxSummary, WashSale, CorporateAction, Client, HistoryPoint, PriceHistory, AdminUser, RoleInfo, AuditVerification,
   Attention, PreTrade, TaxYtd,
 } from './types'
 import { getSession, getToken, setSession } from './auth'
@@ -143,6 +143,7 @@ export const api = {
   setGainBudget: (id: number, budget: number | null) => put<TaxYtd>(`/portfolios/${id}/gain-budget`, { budget }),
   preTradeChecks: (runId: number) => request<PreTrade>(`/optimizations/${runId}/checks`),
   history: (id: number, days: number) => request<HistoryPoint[]>(`/portfolios/${id}/history?days=${days}`),
+  prices: (id: number, days = 1830) => request<PriceHistory>(`/portfolios/${id}/prices?days=${days}`),
   adminUsers: () => request<AdminUser[]>('/admin/users'),
   adminRoles: () => request<RoleInfo[]>('/admin/roles'),
   setUserRoles: (userId: number, roles: Role[]) => put<AdminUser>(`/admin/users/${userId}/roles`, { roles }),
