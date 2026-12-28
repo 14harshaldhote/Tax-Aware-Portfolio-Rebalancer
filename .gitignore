@@ -42,3 +42,6 @@ web/playwright-report/
 backup-keys/
 *.dump.age
 backup-identity.txt
+
+# Release signing key: a repository secret, never a file in git
+ops/supply-chain/release.key

@@ -29,6 +29,7 @@ The private key is never stored in Postgres, so this works the same on any datab
 | Inside the stack (API, quant engine, worker, Postgres, Redis) | The same data crosses these links, and they leave the machine once the database or Redis is a cloud service | ML-KEM key exchange and ML-DSA certificates, mutual |
 | Proposals from the quant engine, queue messages | Whoever can write to Postgres or Redis could change a proposal before approval, or queue fake work | ML-DSA, per service key |
 | Database backups | Kept for years and copied off the machine, so "record now, decrypt later" applies most of all | age to an ML-KEM-768 + X25519 key, private half offline ([operations.md](operations.md#backups)) |
+| Container images | Proves the image you run is the one CI built, with the parts its SBOM lists | ML-DSA over the SBOM manifest; cosign (ECDSA) on GHCR ([supply-chain.md](supply-chain.md)) |
 | Booked trades and approvals | A firm must prove for years who approved what, at what price | ML-DSA |
 | Yearly tax statement | An accountant relies on it without trusting the firm's server | ML-DSA |
 | Audit trail | Hash-chained already; a superuser could rebuild the chain, a signed checkpoint can't be rebuilt | ML-DSA |

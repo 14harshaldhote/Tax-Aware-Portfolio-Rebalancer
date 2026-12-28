@@ -1,0 +1,79 @@
+name: Supply chain
+
+# SBOMs for every image, a release manifest signed with ML-DSA-65 (post-quantum), and on main
+# (only once PUBLISH_IMAGES is set) the same images pushed to GHCR and signed with cosign.
+# Nothing leaves the repository unless the repository variable PUBLISH_IMAGES is 'true':
+# cosign's keyless signatures go into Sigstore's public transparency log for good.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    name: SBOMs, ML-DSA signed manifest, and (when enabled) signed images on GHCR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # used only by the publish steps on main
+      id-token: write   # keyless cosign: the workflow's own identity, no long-lived key
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true' }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the images
+        run: docker compose --profile backup build api quant web backup
+      - name: SBOMs (SPDX, Syft) and manifest
+        run: |
+          ops/supply-chain/sbom.sh supply-chain \
+            tax-aware-portfolio-rebalancer-api tax-aware-portfolio-rebalancer-quant \
+            tax-aware-portfolio-rebalancer-web tax-aware-portfolio-rebalancer-backup
+          cat supply-chain/manifest.txt
+      # With the RELEASE_SIGNING_KEY secret (ops/supply-chain/sign-manifest.sh keygen), sign with it
+      # and check against the committed public key. Without it (forks, PRs), prove the path works
+      # with a throwaway key: sign, verify, and check that a changed SBOM is caught.
+      - name: Sign the manifest with ML-DSA-65
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          mkdir -p keys
+          if [ -n "$RELEASE_SIGNING_KEY" ] && [ -f ops/supply-chain/release.pub ]; then
+            printf '%s\n' "$RELEASE_SIGNING_KEY" > keys/release.key
+            cp ops/supply-chain/release.pub keys/release.pub
+          else
+            ops/supply-chain/sign-manifest.sh keygen keys
+          fi
+          ops/supply-chain/sign-manifest.sh sign keys/release.key supply-chain
+          ops/supply-chain/sign-manifest.sh verify keys/release.pub supply-chain
+          cp -r supply-chain /tmp/changed && echo ' ' >> /tmp/changed/sbom-tax-aware-portfolio-rebalancer-web.spdx.json
+          cp -r /tmp/changed ./changed
+          if ops/supply-chain/sign-manifest.sh verify keys/release.pub changed; then
+            echo "a changed SBOM passed" >&2; exit 1
+          fi
+          rm -rf keys changed
+      # The same images the manifest names (same image ids), so the signed manifest covers them.
+      - uses: sigstore/cosign-installer@v3
+        if: env.PUBLISH == 'true'
+      - name: Push to GHCR, sign with cosign and attach each SBOM
+        if: env.PUBLISH == 'true'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          registry="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
+          for name in api quant web backup; do
+            local_image="tax-aware-portfolio-rebalancer-$name"
+            docker tag "$local_image" "$registry/$name:${{ github.sha }}"
+            docker push -q "$registry/$name:${{ github.sha }}"
+            digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$registry/$name:${{ github.sha }}")
+            cosign sign --yes "$digest"
+            cosign attest --yes --type spdxjson --predicate "supply-chain/sbom-$local_image.spdx.json" "$digest"
+            echo "$name $digest" >> supply-chain/pushed.txt
+          done
+          cat supply-chain/pushed.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: supply-chain
+          path: supply-chain/
