@@ -1,0 +1,16 @@
+# Alerts on signed records. Any failed check means data was changed outside the app, a key is
+# wrong, or a record is missing; there is no normal reason for one.
+groups:
+  - name: signed-records
+    rules:
+      - alert: SignedRecordCheckFailed
+        expr: increase(rebalancer_records_check_failures_total[10m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "A signed record failed its integrity check ({{ $labels.reason }})"
+          description: "The action that needed it was blocked. See RECORD_CHECK_FAILED in the audit trail and GET /api/v1/admin/integrity."
+      - alert: SignedRecordsPending
+        expr: increase(rebalancer_records_pending_total[30m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Records are waiting to be signed: is the signing key reachable?"

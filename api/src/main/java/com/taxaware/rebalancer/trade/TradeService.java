@@ -16,6 +16,7 @@ import com.taxaware.rebalancer.portfolio.Portfolio;
 import com.taxaware.rebalancer.portfolio.PortfolioRepository;
 import com.taxaware.rebalancer.pricing.PricePoint;
 import com.taxaware.rebalancer.pricing.PricingService;
+import com.taxaware.rebalancer.signing.SignedRecordService;
 import com.taxaware.rebalancer.trade.TradeDtos.BuyRequest;
 import com.taxaware.rebalancer.trade.TradeDtos.BuyResult;
 import com.taxaware.rebalancer.trade.TradeDtos.ClosureView;
@@ -55,10 +56,12 @@ public class TradeService {
     private final LotSelectors selectors;
     private final WashSaleService washSales;
     private final AuditService audit;
+    private final SignedRecordService records;
 
     public TradeService(PortfolioRepository portfolios, TaxLotRepository lots, TradeRepository trades,
                         LotClosureRepository closures, InstrumentRepository instruments, PricingService pricing,
-                        LotSelectors selectors, WashSaleService washSales, AuditService audit) {
+                        LotSelectors selectors, WashSaleService washSales, AuditService audit,
+                        SignedRecordService records) {
         this.portfolios = portfolios;
         this.lots = lots;
         this.trades = trades;
@@ -68,6 +71,7 @@ public class TradeService {
         this.selectors = selectors;
         this.washSales = washSales;
         this.audit = audit;
+        this.records = records;
     }
 
     /** Compare what the same sale realises under every lot method, without changing anything. */
@@ -161,6 +165,8 @@ public class TradeService {
                 "ticker", instrument.getTicker(), "quantity", quantity, "price", price.close(), "reason", reason.name(),
                 "method", methodLabel, "runId", runId == null ? "" : runId.toString(),
                 "realizedShortTerm", outcome.realizedShortTerm(), "realizedLongTerm", outcome.realizedLongTerm()));
+        // Signed in the same transaction: the trade and its quantum-safe record commit together.
+        records.signTrade(trade.getId());
         log.info("SELL portfolio={} ticker={} qty={} method={} reason={} run={} realisedST={} realisedLT={}",
                 portfolioId, instrument.getTicker(), quantity, methodLabel, reason, runId,
                 outcome.realizedShortTerm(), outcome.realizedLongTerm());
@@ -202,6 +208,7 @@ public class TradeService {
         audit.record("TRADE_BUY", "trade", trade.getId(), portfolioId, Map.of(
                 "ticker", instrument.getTicker(), "quantity", quantity, "price", price.close(), "cost", cost,
                 "reason", reason.name(), "runId", runId == null ? "" : runId.toString()));
+        records.signTrade(trade.getId());
         log.info("BUY portfolio={} ticker={} qty={} cost={}", portfolioId, instrument.getTicker(), quantity, cost);
         return new BuyResult(trade.getId(), lot.getId(), instrument.getId(), instrument.getTicker(), price.date(),
                 quantity, price.close(), cost, portfolio.getCash(), matches);

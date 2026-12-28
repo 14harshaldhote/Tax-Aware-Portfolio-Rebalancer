@@ -149,13 +149,17 @@ roles, so no request needs a lookup to know what the caller may do.
 | Idempotency | Every POST from the dashboard carries an `Idempotency-Key`. A retry with the same key gets the first response back (`Idempotent-Replayed: true`) and nothing runs twice. Same key with a different body is 422; a retry while the first is still running is 409. | `IdempotencyFilter` |
 | Token refresh and revocation | Each refresh rotates the refresh token. Presenting an already-used one means it was copied, so the whole login is revoked. Logout revokes the refresh tokens and puts the access token's id on a Redis deny list until it expires. | `TokenService`, `SecurityConfig` |
 | Encrypted client data | The custodian account number is stored AES-256-GCM encrypted (random IV, auth tag) and only ever returned masked (`••••6789`). A database dump or backup alone reveals nothing. | `FieldCipher` |
+| Signed records | Every booked trade, every approval, each finished year's tax statement and a nightly audit checkpoint is signed with ML-DSA-65 (post-quantum, FIPS 204). Before the tax report or a record download, each signature is checked against a key the configuration trusts and the signed facts are compared with the rows; any mismatch is 409 plus a `RECORD_CHECK_FAILED` alert. Record numbers are gapless and the table is append-only. Details in [signed-records.md](signed-records.md). | `signing/`, `V11__signed_records.sql` |
+| Quantum-safe HTTPS | nginx is the only published entry point and offers X25519MLKEM768 first; older clients fall back to X25519 or P-256. `ops/tls/check-quantum-safe-tls.sh` proves it in CI. | `web/nginx.conf`, `docker-compose.yml` |
 
 Set `JWT_SECRET` and `DATA_KEY` (32 bytes, base64) outside local use; in Azure both come from Key Vault.
+Do the same for the signing key (`SIGNING_CURRENT_KEY_ID`, `SIGNING_PRIVATE_KEY`, `SIGNING_KEY_REQUIRED=true`);
+`RecordTool keygen` makes one.
 
 ## API
 
 Full, interactive docs are at http://localhost:8080/swagger-ui.html (Spring) and
-http://localhost:8000/docs (quant engine) once the app is running. Every call except sign-in needs
+http://localhost:8000/docs (quant engine) once the app is running with `docker-compose.dev.yml`. Every call except sign-in needs
 `Authorization: Bearer <token>`. The main endpoints, all under `/api/v1`:
 
 | Area | Endpoints |
@@ -171,6 +175,7 @@ http://localhost:8000/docs (quant engine) once the app is running. Every call ex
 | Taxes | `GET .../tax-summary`, `GET .../wash-sales`, `GET .../corporate-actions`, `GET .../tax-ytd` (this year's gains, harvested losses, tax saved and budget used), `PUT .../gain-budget` |
 | Exclusions | `GET`, `PUT .../exclusions` |
 | Audit and admin | `GET /portfolios/{id}/audit`, `GET /admin/audit/verify`, `POST /admin/corporate-actions` |
+| Signed records | `GET /signing-keys` (public, no sign-in), `GET /portfolios/{id}/trades/{tradeId}/record`, `GET /optimizations/{runId}/record`, `POST` and `GET /portfolios/{id}/tax-statements/{year}`, `POST /admin/audit/checkpoints`, `GET /admin/integrity` (admin) |
 | Users and roles (admin only) | `GET /admin/users`, `GET /admin/roles` (permission matrix), `PUT /admin/users/{id}/roles`, `PUT /admin/users/{id}/active` |
 | Operations | `GET /ops/status`, `POST /ops/batch/rebalance-review`, `GET /ops/batch-runs`, `GET /ops/dead-letters/{stream}`, `GET /market-data/health` |
 | Version 2 | `GET /api/v2/portfolios` (offset pages), `GET /api/v2/portfolios/{id}/trades` (cursor pages) |
@@ -193,16 +198,19 @@ The quant engine is internal (the browser never calls it). Its schema is committ
 ## Running it in more detail
 
 ```bash
-docker compose up --build
+docker compose up --build                                               # nginx is the only way in
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build  # also publishes 8080, 8000, 5432, 6379 on 127.0.0.1
 ```
 
 | URL | What |
 | --- | --- |
-| http://localhost:3000 | Dashboard (React) |
-| http://localhost:8080/swagger-ui.html | API docs (Spring) |
-| http://localhost:8080/api/v1/securities | The 50-stock universe |
-| http://localhost:8000/docs | Quant engine docs (FastAPI) |
-| http://localhost:8000/prices/summary | Loaded price history |
+| https://localhost:3443 | Dashboard (React), quantum-safe TLS, self-signed certificate locally |
+| http://localhost:3000 | Redirects to HTTPS |
+| https://localhost:3443/api/v1/signing-keys | Public keys for signed records |
+| http://localhost:8080/swagger-ui.html | API docs (Spring), dev file only |
+| http://localhost:8080/api/v1/securities | The 50-stock universe, dev file only |
+| http://localhost:8000/docs | Quant engine docs (FastAPI), dev file only |
+| http://localhost:8000/prices/summary | Loaded price history, dev file only |
 | http://localhost:3001 | Grafana: the "Rebalancer overview" dashboard |
 | http://localhost:9090 | Prometheus |
 | http://localhost:16686 | Jaeger: traces from the API (search service `rebalancer-api`) |
@@ -237,7 +245,7 @@ builds and reflection configuration for Hibernate; not worth it for a service th
 ### Without Docker for the apps
 
 ```bash
-docker compose up -d postgres redis
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
 cd api && mvn spring-boot:run                       # creates the schema via Flyway
 cd quant && pip install -r requirements-dev.txt
 python -m scripts.seed                               # prices + demo portfolios

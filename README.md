@@ -23,6 +23,7 @@ project works.
 | Wash-sale rule | Not modelled | Yes | **Across every account in the household**, including the loss that is lost for good when an IRA buys it back |
 | Tax alpha reported | Not applicable | Usually before liquidation only | **Both**: before and after selling everything at the end, so deferral isn't sold as saving |
 | Trade controls | None | Yes, behind closed doors | **Four-eyes approval, tamper-evident audit chain, idempotent APIs**, all in the open |
+| Ready for quantum computers | No | Rarely said | **Quantum-safe HTTPS (ML-KEM) and quantum-safe signed records (ML-DSA)** that a client or auditor can check without trusting the firm |
 | Can you read the code? | Yes | No | **Yes** |
 
 What you can see working in the screenshots below:
@@ -35,6 +36,10 @@ What you can see working in the screenshots below:
   stocks, cash, gains budget, tracking error and stale prices.
 - **A transition planner** that moves a founder's concentrated stock into the index over several
   years without breaking a yearly gains budget.
+- **Records nobody can quietly change.** Every booked trade, every approval, each finished year's
+  tax statement and a nightly audit checkpoint is signed with ML-DSA, the post-quantum signature
+  standard. If anyone edits a price, a lot or an approver in the database, the tax report and the
+  download stop and an alert fires.
 
 ## The problem it solves
 
@@ -72,6 +77,8 @@ This app does it automatically, and a person still approves every trade.
 | **Pre-trade checklist** | Before approving, the approver sees each check passed or failed: a second person, no restricted buys, cash stays positive, gains within budget, tracking error falls |
 | **Tax summary** | Nets short-term and long-term gains and losses for the year, applies the $3,000 offset against income, and carries the rest forward |
 | **Audit trail** | Every sign-in, proposal, approval and trade is recorded in a tamper-evident log |
+| **Signed records** | Trades, approvals, yearly tax statements and nightly audit checkpoints carry a quantum-safe ML-DSA signature. Anyone can download the public key and check a record offline; a record that no longer matches the database blocks the report and raises an alert |
+| **Quantum-safe HTTPS** | The browser connects over TLS with the hybrid ML-KEM + X25519 key exchange, so traffic recorded today can't be decrypted by a quantum computer later. Older browsers still connect. The API, quant engine, database and Redis aren't reachable from outside |
 | **Client book** | Every household and its accounts on one page, with a switcher to jump to any account |
 | **Profile menu** | The signed-in user's name and role at the top right of every page, with sign-out one click away |
 | **User administration** | An admin assigns roles, switches sign-ins on or off and sees what each role may do |
@@ -80,14 +87,18 @@ This app does it automatically, and a person still approves every trade.
 
 ```
  Browser (React dashboard)
-        │  sign in, view, propose, approve
+        │  HTTPS, quantum-safe key exchange (X25519MLKEM768)
+        ▼
+ nginx (the only way in)
+        │
         ▼
  Spring Boot API (Java) ───── asks for the maths ────▶ Quant engine (Python)
    owns lots, trades, approvals,                        risk model, harvest scan,
-   tax rules and the audit trail                        optimizer, backtest
-        │                                                      │
-        ▼                                                      ▼
- PostgreSQL (all records)                      Redis (cache and a job queue)
+   tax rules and the audit trail;                       optimizer, backtest
+   signs records with ML-DSA                                   │
+        │                                                      ▼
+        ▼                                       Redis (cache and a job queue)
+ PostgreSQL (all records, signed records)
 ```
 
 1. **Prices and holdings** are stored in PostgreSQL: 50 large US stocks, the benchmark index, and
@@ -99,6 +110,8 @@ This app does it automatically, and a person still approves every trade.
    background, and the advisor sees the suggested sells (by lot) and buys.
 4. **A different person approves it.** Only then does the API book the trades, update the lots and
    record everything in the audit trail.
+5. **Each trade and the approval are signed** in the same step. Before a tax report or a download,
+   the signatures are checked and the signed facts are compared with the database.
 
 ## The benefit
 
@@ -121,6 +134,9 @@ For an advisory firm, the benefits are:
 - Hours of manual lot-picking become a few seconds of computing.
 - Wash-sale mistakes are caught before a trade, not after.
 - Every decision has a second approver and an audit record.
+- Trades, approvals and tax statements can be proved years later, to a client, an accountant or an
+  auditor, without asking them to trust the firm's server, and they stay safe once quantum
+  computers can break today's signatures.
 
 ## Screenshots
 
@@ -178,4 +194,6 @@ Redis · Docker · GitHub Actions and Azure Pipelines
   scaling, testing and code quality
 - [Quant methodology](docs/quant-methodology.md): the maths behind the optimizer, risk model and backtest
 - [Walkthrough](docs/walkthrough.md): a guided tour of the app
+- [Quantum-safe records and HTTPS](docs/signed-records.md): what is signed, how a check works,
+  how someone may try to get around it, keys, backups and the TLS check
 - [Design decisions](docs/adr/README.md): why each technical choice was made

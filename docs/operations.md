@@ -49,6 +49,17 @@ means a row was edited or deleted outside the application, which is an incident.
 as is, take a snapshot, and compare with the latest backup. The table refuses `UPDATE` and `DELETE`,
 so this needs superuser access.
 
+## A signed record fails its check (`RECORD_CHECK_FAILED`)
+
+The tax report or a download answered 409 and the `SignedRecordCheckFailed` alert fired. Its
+`reason` says why: `CHANGED` (a row under the record was edited outside the app), `BAD_SIGNATURE`,
+`UNKNOWN_KEY`, `WRONG_SUBJECT` or `MISSING`. Treat it like a broken audit chain: snapshot the
+database, run `GET /api/v1/admin/integrity` for the full list, and compare with the latest backup
+and the broker's statements. Never re-sign to make the alert go away.
+
+`PENDING` records (download answers 503) mean signing was down when the trade was booked. They are
+signed within a minute of signing coming back, as long as the facts haven't changed since.
+
 ## Prices and caches
 
 - A new price load publishes `prices.eod.loaded`, and the API clears cached backtests.
@@ -64,6 +75,8 @@ so this needs superuser access.
 | JWT signing key (≥ 32 bytes) | `JWT_SECRET` | Changing it signs everyone out. Refresh tokens survive, so clients just sign in again |
 | Field encryption key (AES-256, base64) | `DATA_KEY` | Ciphertexts are prefixed `v1:`. To rotate, add a `v2` key and re-encrypt on read, then retire `v1` |
 | Database password | `SPRING_DATASOURCE_PASSWORD`, `DATABASE_URL` | Standard |
+| Record signing key (ML-DSA-65) | `SIGNING_CURRENT_KEY_ID`, `SIGNING_PRIVATE_KEY`, public keys under `REBALANCER_SIGNING_KEYS_<ID>_*` | Make `k2` with `RecordTool keygen`, list its public key, switch the current id, and keep `k1`'s public key so old records verify. If a key leaks, do the same at once and review records signed since. See [signed-records.md](signed-records.md) |
+| TLS certificate | mounted at `/etc/nginx/tls` in the web container | Replace the files and restart `web`. Without them a self-signed one is made |
 
 The defaults in `application.yml` are for local use only.
 

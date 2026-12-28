@@ -55,6 +55,20 @@ rebalancer:
   # AES-256 key (32 bytes, base64) for encrypted client fields. Override with DATA_KEY anywhere but a laptop.
   data-key: ${DATA_KEY:bG9jYWwtZGV2LWRhdGEta2V5LWNoYW5nZS1tZS0wMDE=}
 
+  # Quantum-safe signed records (ML-DSA). Keys come from configuration only, never from the database.
+  # Make a production key with RecordTool keygen (docs/signed-records.md); the private key goes in a
+  # secret store. Public keys are added per key id with environment variables:
+  #   REBALANCER_SIGNING_KEYS_K1_ALGORITHM=ML-DSA-65   REBALANCER_SIGNING_KEYS_K1_PUBLICKEY=<base64>
+  # Keep retired public keys listed so old records keep verifying.
+  signing:
+    current-key-id: ${SIGNING_CURRENT_KEY_ID:}
+    private-key: ${SIGNING_PRIVATE_KEY:}
+    # No private key configured: a development key is made and kept here (compose sets it). Unset: in memory.
+    dev-key-file: ${SIGNING_DEV_KEY_FILE:}
+    require-configured-key: ${SIGNING_KEY_REQUIRED:false}   # true in production: no key, no start
+    retry-interval: 60s          # how often PENDING records (signing was down) are retried
+    nightly-cron: "0 15 2 * * *" # audit checkpoint + full integrity check, UTC
+
   outbox:
     interval: 2s        # how often the relay looks for events the fast path missed
     grace: 5s           # leave fresh events to the fast path

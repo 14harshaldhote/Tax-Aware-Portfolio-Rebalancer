@@ -1,0 +1,14 @@
+# Local development only: publishes the back-end ports on 127.0.0.1 so `npm run dev` (Vite proxies
+# /api to :8080), Swagger UI, psql and redis-cli can reach them. Never use this file on a server:
+# without it, nginx and its quantum-safe TLS are the only way in.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+services:
+  postgres:
+    ports: ["127.0.0.1:5432:5432"]
+  redis:
+    ports: ["127.0.0.1:6379:6379"]
+  api:
+    ports: ["127.0.0.1:8080:8080"]
+  quant:
+    ports: ["127.0.0.1:8000:8000"]

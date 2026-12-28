@@ -58,6 +58,10 @@ public class Trade {
     @Column(name = "created_at", insertable = false, updatable = false)
     private OffsetDateTime createdAt;
 
+    /** Booked through the API, so it must have a signed record (imported rows default to false). */
+    @Column(name = "record_required", nullable = false, updatable = false)
+    private boolean recordRequired = true;
+
     protected Trade() {
     }
 
