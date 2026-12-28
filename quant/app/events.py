@@ -51,7 +51,8 @@ def client() -> redis.Redis:
 def publish(r: redis.Redis, stream: str, fields: dict[str, object]) -> str:
     """XADD with approximate trimming. Values are sent as strings (streams store strings)."""
     values = signing.sign_message(stream, {k: "" if v is None else str(v) for k, v in fields.items()})
-    message_id = r.xadd(stream, values, maxlen=MAX_LEN, approximate=True)
+    # dict(...) gives mypy a fresh dict it can type as xadd expects (dict is invariant).
+    message_id = r.xadd(stream, dict(values.items()), maxlen=MAX_LEN, approximate=True)
     return str(message_id)
 
 
