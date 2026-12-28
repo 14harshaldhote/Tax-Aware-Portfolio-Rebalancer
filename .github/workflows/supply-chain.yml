@@ -22,7 +22,7 @@ jobs:
       packages: write   # used only by the publish steps on main
       id-token: write   # keyless cosign: the workflow's own identity, no long-lived key
     env:
-      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true' }}
+      PUBLISH: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true' }}
     steps:
       - uses: actions/checkout@v6
       - name: Build the images
@@ -73,6 +73,8 @@ jobs:
             local_image="tax-aware-portfolio-rebalancer-$name"
             docker tag "$local_image" "$registry/$name:${{ github.sha }}"
             docker push -q "$registry/$name:${{ github.sha }}"
+            docker tag "$local_image" "$registry/$name:latest"
+            docker push -q "$registry/$name:latest"
             digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$registry/$name:${{ github.sha }}")
             cosign sign --yes "$digest"
             cosign attest --yes --type spdxjson --predicate "supply-chain/sbom-$local_image.spdx.json" "$digest"
