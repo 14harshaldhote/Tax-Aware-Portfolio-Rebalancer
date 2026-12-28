@@ -1,5 +1,6 @@
 package com.taxaware.rebalancer.tax;
 
+import com.taxaware.rebalancer.signing.SignedRecordService;
 import com.taxaware.rebalancer.tax.TaxSummaryService.TaxSummary;
 import com.taxaware.rebalancer.tax.TaxSummaryService.WashSaleView;
 import io.swagger.v3.oas.annotations.Operation;
@@ -16,14 +17,18 @@ import org.springframework.web.bind.annotation.RestController;
 public class TaxController {
 
     private final TaxSummaryService service;
+    private final SignedRecordService records;
 
-    public TaxController(TaxSummaryService service) {
+    public TaxController(TaxSummaryService service, SignedRecordService records) {
         this.service = service;
+        this.records = records;
     }
 
     @GetMapping("/tax-summary")
     @Operation(summary = "Year-by-year netting for this portfolio's household: ST/LT, $3,000 offset, carryforward, est. tax")
     public TaxSummary summary(@PathVariable long id) {
+        // A report is built only on records that pass: a trade edited in the database blocks it (409).
+        records.requirePortfolioRecords(id);
         return service.summary(id);
     }
 

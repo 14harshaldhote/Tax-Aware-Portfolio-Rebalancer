@@ -64,6 +64,15 @@ public class AuditService {
         append(actorId, actorEmail, action, "user", actorId, null, details);
     }
 
+    /**
+     * A security alert (a signed record that failed its check). Its own transaction, so the alert is
+     * kept even though the request that found the problem is refused and rolled back.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordAlert(String action, String entityType, Long entityId, Long portfolioId, Map<String, ?> details) {
+        record(action, entityType, entityId, portfolioId, details);
+    }
+
     private void append(Long actorId, String actorEmail, String action, String entityType, Long entityId,
                         Long portfolioId, Map<String, ?> details) {
         jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtext('audit_event'))", Object.class);

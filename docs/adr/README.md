@@ -13,3 +13,4 @@ reasoning matters more than the prose.
 | [0006](0006-own-jwt-roles-not-entra.md) | Roles in our own JWT, not Entra ID |
 | [0007](0007-wash-sales-adjust-basis.md) | Wash sales adjust basis by default; blocking is a policy |
 | [0008](0008-shrinkage-by-default.md) | Ledoit-Wolf shrinkage as the default risk model |
+| [0010](0010-quantum-safe-records-and-tls.md) | Quantum-safe signed records (ML-DSA) and HTTPS (ML-KEM hybrid) |

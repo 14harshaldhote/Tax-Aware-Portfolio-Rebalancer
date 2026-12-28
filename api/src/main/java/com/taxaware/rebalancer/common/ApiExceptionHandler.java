@@ -48,6 +48,11 @@ public class ApiExceptionHandler {
         return problem(HttpStatus.CONFLICT, "Rejected by the database", "The change breaks a data rule and was not saved");
     }
 
+    @ExceptionHandler(com.taxaware.rebalancer.signing.RecordIntegrityException.class)
+    ProblemDetail recordIntegrity(com.taxaware.rebalancer.signing.RecordIntegrityException e) {
+        return problem(HttpStatus.CONFLICT, "Record failed its integrity check", e.getMessage());
+    }
+
     @ExceptionHandler(ServiceUnavailableException.class)
     ProblemDetail unavailable(ServiceUnavailableException e) {
         return problem(HttpStatus.SERVICE_UNAVAILABLE, "Service unavailable", e.getMessage());

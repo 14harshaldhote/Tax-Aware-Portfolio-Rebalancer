@@ -1,0 +1,185 @@
+# Quantum-safe records and connections
+
+Two additions protect what an advisory firm has to be able to prove for years:
+
+| What | In plain words | How |
+| --- | --- | --- |
+| **Quantum-safe HTTPS** | Traffic between the browser and the app can't be recorded now and decrypted later by a quantum computer | nginx offers the hybrid key exchange **X25519MLKEM768** (ML-KEM-768, FIPS 203, plus X25519) |
+| **Quantum-safe signed records** | Every trade, approval, yearly tax statement and audit checkpoint carries a signature, so a change made in the database is caught | **ML-DSA-65** signatures (FIPS 204), via Bouncy Castle |
+
+## The truth about the database
+
+**Signing does not stop the database from being broken into.** It makes any change to a signed
+record, or to the rows it describes, **show up**, because the attacker doesn't have the signing key.
+
+| Danger | What protects against it |
+| --- | --- |
+| Someone breaks into the database | Parameterised queries, Postgres not published outside the compose network, least-privilege accounts, strong passwords |
+| Someone edits a trade, a lot closure or an approver | **ML-DSA signature** over the facts, checked against the rows before every report and download |
+| Someone reads stolen data | Encrypted client fields (`FieldCipher`, AES-256-GCM) and encrypted backups |
+| Someone records traffic to decrypt later | **ML-KEM HTTPS** |
+
+The private key is never stored in Postgres, so this works the same on any database.
+
+## Why and where
+
+| Where | Why | Change |
+| --- | --- | --- |
+| Browser to nginx | Sign-ins, holdings and tax data can be recorded now and decrypted later | ML-KEM + X25519 |
+| Booked trades and approvals | A firm must prove for years who approved what, at what price | ML-DSA |
+| Yearly tax statement | An accountant relies on it without trusting the firm's server | ML-DSA |
+| Audit trail | Hash-chained already; a superuser could rebuild the chain, a signed checkpoint can't be rebuilt | ML-DSA |
+| Passwords (BCrypt), field encryption (AES-256), session tokens (HMAC-SHA256) | Symmetric and hash-based: not broken by known quantum attacks | Leave |
+| TLS certificate, a future identity provider | Depend on certificate authorities and other companies | Leave, and say so |
+
+## What is signed
+
+| Record | Signed when | Holds | Checked before |
+| --- | --- | --- | --- |
+| `TRADE` | Every buy or sell booked through the API, in the same transaction | Trade id, account, security, side, quantity, price, date, reason, run, who placed it, each lot closed (quantity, basis, proceeds, gain, term) | The tax report, the record download |
+| `RUN_APPROVAL` | When a proposal is approved | Proposer, approver, decision time, the trades it booked, the estimates shown to the approver | The tax report, the record download |
+| `TAX_STATEMENT` | On request, once, for a finished year | The household's netted figures for that year | The statement download |
+| `AUDIT_CHECKPOINT` | Nightly (and on demand by an admin) | Last audit event id, its hash, the number of events up to it | The integrity report |
+
+Each record's payload is canonical JSON: sorted keys, decimals without trailing zeros, UTC times.
+It holds a gapless **record number**, the **key id**, the **algorithm**, the **subject** (for
+example `trade:42`) and the facts. Those exact bytes are stored with the signature in
+`signed_record`. A record can be checked by anyone who has the public key.
+
+Facts that legitimately change later are left out: a wash-sale deferral can grow when a later
+purchase matches a loss, and a lot's basis can be adjusted. The yearly statement covers the result.
+
+## How a check works
+
+Before a report or a download, each record must pass every step:
+
+1. It exists and is signed.
+2. Its key id is one the app's **configuration** trusts (not the database).
+3. The signature verifies with the algorithm **configured for that key id**.
+4. The payload names this very subject, record number and key.
+5. The facts in it still match the rows in Postgres.
+
+Any failure blocks the action (409), writes `RECORD_CHECK_FAILED` to the audit trail in its own
+transaction, logs on the `SECURITY_ALERT` logger and raises the `SignedRecordCheckFailed`
+Prometheus alert. `GET /api/v1/admin/integrity` checks everything at once, and runs nightly.
+
+## How someone may try to get around it
+
+| Attack | What blocks it |
+| --- | --- |
+| Change a price, quantity or gain in Postgres | The record no longer matches the rows: blocked |
+| Change the payload or signature | The signature fails |
+| Copy a valid record onto another trade | The trade id is inside the signed payload: blocked |
+| Swap in their own public key | Public keys come from app configuration, never from the database |
+| Re-sign with their own key | Their key id isn't trusted, or the trusted key doesn't verify it |
+| Remove the signature | No signature, no pass |
+| Ask for a weaker algorithm | The algorithm is fixed per key id in configuration; Bouncy Castle refuses a key of another parameter set |
+| Change who approved a proposal | The approval record names proposer and approver: blocked |
+| Delete a record | A signature can't catch this, so record numbers have no gaps and the integrity report lists any missing one. The table is also append-only by trigger |
+| Switch `record_required` off on a trade | Records already issued for the account are checked anyway; a deleted one leaves a gap |
+| Rebuild the hash-chained audit trail | The signed nightly checkpoint no longer matches |
+| Skip nginx and talk to Spring directly | Spring, the quant engine, Postgres and Redis have no published ports |
+| Take over the API server | **Not stopped:** whoever runs code there holds the key and can sign fakes. A separate signing service with its own key, limits and log reduces the damage (`RecordSigner` is the seam for it) |
+
+## Backup plans
+
+| If this fails | Use |
+| --- | --- |
+| ML-KEM is broken | X25519 is still in the hybrid, so traffic is no worse off than today |
+| ML-DSA is broken | SLH-DSA (FIPS 205, hash based, different maths, bigger signatures) is already allowed: make a new key with `RecordTool keygen k2 SLH-DSA-SHA2-128S` (see Keys) |
+| A key is stolen | Make a new key id, switch to it, keep the old public key only to read history; review records signed since the theft against broker statements |
+| Signing is down | The trade is still booked; its record is kept as PENDING and signed within a minute of signing coming back, but only if the facts still match. Downloads answer 503 meanwhile |
+
+## Keys
+
+**Development:** with no key configured, the app makes one and keeps it in the file named by
+`SIGNING_DEV_KEY_FILE` (Compose puts it on the `signing-dev` volume), so records survive a restart.
+Tests use a key that lives only in memory.
+
+**Production:** make a key, put the private half in a secret store, and refuse to start without it.
+
+```bash
+# from the API image (no database needed)
+docker compose run --rm --no-deps --entrypoint java api \
+  -Dloader.main=com.taxaware.rebalancer.signing.tool.RecordTool -cp /app/app.jar \
+  org.springframework.boot.loader.launch.PropertiesLauncher keygen k1
+```
+
+It prints `SIGNING_CURRENT_KEY_ID`, `SIGNING_PRIVATE_KEY` (secret store only, never git) and the
+public key as `REBALANCER_SIGNING_KEYS_K1_ALGORITHM` / `REBALANCER_SIGNING_KEYS_K1_PUBLICKEY`
+(app configuration). Also set `SIGNING_KEY_REQUIRED=true`. On start the app checks that the
+private key matches its public key.
+
+**Key change:** make `k2`, add its public key, point `SIGNING_CURRENT_KEY_ID` at it, and keep
+`k1`'s public key listed so old records still verify.
+
+## Checking a record without trusting the server
+
+1. Get the public keys: `GET /api/v1/signing-keys` (no sign-in). An auditor should get them from
+   the firm through a second channel too, so a compromised server can't hand out its own.
+2. Download a record: `GET /api/v1/portfolios/{id}/trades/{tradeId}/record`,
+   `GET /api/v1/optimizations/{runId}/record` or `GET /api/v1/portfolios/{id}/tax-statements/{year}`.
+3. Check it offline:
+
+```bash
+docker compose run --rm --no-deps -v "$PWD:/work" --entrypoint java api \
+  -Dloader.main=com.taxaware.rebalancer.signing.tool.RecordTool -cp /app/app.jar \
+  org.springframework.boot.loader.launch.PropertiesLauncher verify /work/record.json /work/keys.json
+```
+
+It prints `VALID` with the signed content, or `INVALID` and why.
+
+## Quantum-safe HTTPS
+
+`web/nginx.conf` offers `ssl_ecdh_curve X25519MLKEM768:X25519:secp256r1:secp384r1` (needs OpenSSL
+3.5, which the nginx Alpine image has). Current Chrome, Edge, Firefox and Safari negotiate
+`X25519MLKEM768`; older clients fall back to X25519 or P-256 and still connect. Port 3000 only
+redirects to `https://localhost:3443`. With no certificate mounted at `/etc/nginx/tls`, a
+self-signed one for `localhost` is made at start-up; in production mount the real one there.
+
+`ops/tls/check-quantum-safe-tls.sh` proves it against the running stack, and runs in CI:
+
+```
+PASS  -tls1_3 -groups X25519MLKEM768:X25519 -> X25519MLKEM768
+PASS  -tls1_3 -groups X25519 -> X25519
+PASS  -tls1_2 -groups X25519:P-256 -> X25519
+PASS  -tls1_2 -groups P-256 -> ECDH
+PASS  http://localhost:3000 redirects to HTTPS
+PASS  port 8080 is closed from outside
+PASS  port 8000 is closed from outside
+PASS  port 5432 is closed from outside
+PASS  port 6379 is closed from outside
+```
+
+The certificate's own signature is still classical (ECDSA P-256): post-quantum certificates depend
+on certificate authorities and browsers, which don't issue or accept them yet. That only matters
+for an attacker who can break it **during** a connection, which a recording attacker can't.
+
+## Tests
+
+`SignedRecordsTests`, `SigningOutageTests` and `RecordCryptoTest` (22 tests) cover the plan:
+
+- A real record passes, on the server, with the published key and in the offline checker
+- One changed byte, an attacker's key, an unknown key id or a deleted record fails
+- A record copied onto another trade fails
+- A price edited directly in Postgres blocks the tax report and the download, with an alert
+- Another user's record is refused
+- A swapped approver is caught
+- A tax statement stops downloading once the ledger under it changes; only finished years, once
+- A rebuilt audit chain is caught by the signed checkpoint
+- Old records pass after a key change; a weaker algorithm under the same key id is refused
+- SLH-DSA works as the backup
+- Signing down: the trade is kept, the record waits, and is signed later only if nothing changed
+- All 134 tests that existed before still pass
+
+## The thinking behind it
+
+- **Assume the database will be breached.** Then ask what the attacker still can't do.
+- **Keep the lock and the key apart:** data in Postgres, key in a secret store, public keys in config.
+- **Don't trust one algorithm:** every record names a key id, so the algorithm can change later.
+- **Change only what's at risk:** symmetric crypto and hashes stay as they are.
+
+**A likely interview question:** "Why not just use HMAC?" If only the firm ever checks its own
+records, HMAC is enough and simpler. ML-DSA is worth it because **clients, accountants and
+auditors** check these records: they need only the public key, and holding it doesn't let them
+forge one. That's why the public key download and the offline checker exist.

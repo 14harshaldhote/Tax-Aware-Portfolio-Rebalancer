@@ -17,6 +17,7 @@ import com.taxaware.rebalancer.quant.QuantDtos.OptimizeResult;
 import com.taxaware.rebalancer.quant.QuantJson;
 import com.taxaware.rebalancer.security.CurrentUser;
 import com.taxaware.rebalancer.security.ForbiddenException;
+import com.taxaware.rebalancer.signing.SignedRecordService;
 import com.taxaware.rebalancer.trade.TradeDtos.BuyRequest;
 import com.taxaware.rebalancer.trade.TradeReason;
 import com.taxaware.rebalancer.trade.TradeService;
@@ -61,11 +62,12 @@ public class OptimizationService {
     private final ApplicationEventPublisher events;
     private final AuditService audit;
     private final WashSaleService washSales;
+    private final SignedRecordService records;
 
     public OptimizationService(OptimizationRunRepository runs, PortfolioRepository portfolios, QuantJson json,
                                TradeService trades, TransactionTemplate tx, Outbox outbox,
                                ApplicationEventPublisher events, AuditService audit,
-                               WashSaleService washSales) {
+                               WashSaleService washSales, SignedRecordService records) {
         this.runs = runs;
         this.portfolios = portfolios;
         this.json = json;
@@ -75,6 +77,7 @@ public class OptimizationService {
         this.events = events;
         this.audit = audit;
         this.washSales = washSales;
+        this.records = records;
     }
 
     public RunView propose(long portfolioId, ProposeRequest request) {
@@ -185,6 +188,8 @@ public class OptimizationService {
         audit.record("APPROVED", "optimization_run", runId, run.getPortfolioId(), Map.of(
                 "maker", String.valueOf(run.getCreatedBy()), "trades", tradeIds.size(),
                 "basedOnVersion", String.valueOf(run.getBasedOnVersion())));
+        // Who proposed, who approved and what was booked, signed together with the trades.
+        records.signRunApproval(runId);
         // Stored in the outbox with the trades; published after commit (see TradeEventsRelay).
         Outbox.Event announced = outbox.enqueue(Streams.TRADES_EXECUTED, Map.of("run_id", runId,
                 "portfolio_id", run.getPortfolioId(), "sells", sellsBySecurity.size(), "buys", proposal.buys().size(),

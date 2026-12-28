@@ -15,7 +15,11 @@ docker compose up --build
 ```
 
 The first build takes a few minutes. When it's done, a one-off job loads three years of prices and
-two demo portfolios. Then open **http://localhost:3000**.
+two demo portfolios. Then open **https://localhost:3443**.
+
+The app only speaks HTTPS, with a quantum-safe key exchange. On your own computer it uses a
+certificate it made itself, so the browser warns once: choose *Advanced* and *Continue*.
+http://localhost:3000 sends you to the HTTPS address.
 
 ## Demo users
 
@@ -40,10 +44,21 @@ Three more clients (`chen@`, `okafor@` and `romero@rebalancer.local`, same passw
 
 | Address | What |
 | --- | --- |
-| http://localhost:3000 | The dashboard |
+| https://localhost:3443 | The dashboard |
+| https://localhost:3443/api/v1/signing-keys | The public keys that signed records can be checked with |
+| http://localhost:3001 | Grafana monitoring dashboard |
+
+The API, the quant engine, Postgres and Redis aren't published, so nothing can skip HTTPS. To reach
+them while developing (Swagger UI, psql, `npm run dev`), add the dev file:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+```
+
+| Address (dev file only) | What |
+| --- | --- |
 | http://localhost:8080/swagger-ui.html | API documentation (try the calls in the browser) |
 | http://localhost:8000/docs | Quant engine documentation |
-| http://localhost:3001 | Grafana monitoring dashboard |
 
 ## Stop it
 

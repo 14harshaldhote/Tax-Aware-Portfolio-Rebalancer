@@ -29,6 +29,7 @@
         <springdoc.version>2.10.2</springdoc.version>
         <testcontainers.version>1.21.4</testcontainers.version>
         <shedlock.version>6.11.0</shedlock.version>
+        <bouncycastle.version>1.87</bouncycastle.version>
         <resilience4j.version>2.4.0</resilience4j.version>
     </properties>
 
@@ -95,6 +96,14 @@
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>${springdoc.version}</version>
+        </dependency>
+
+        <!-- Post-quantum signatures (ML-DSA, FIPS 204; SLH-DSA, FIPS 205) for signed records. Java 21 has
+             neither; Bouncy Castle does, as a plain JCA provider (never registered globally). -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
         </dependency>
 
         <!-- Scale and resilience (PR D) -->

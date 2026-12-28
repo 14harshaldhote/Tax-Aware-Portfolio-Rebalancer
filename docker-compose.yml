@@ -7,7 +7,8 @@ services:
       POSTGRES_DB: rebalancer
       POSTGRES_USER: rebalancer
       POSTGRES_PASSWORD: rebalancer
-    ports: ["5432:5432"]
+    # No published port: only services on the compose network reach the database.
+    # docker-compose.dev.yml publishes it on 127.0.0.1 for local tools.
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rebalancer -d rebalancer"]
@@ -20,7 +21,6 @@ services:
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]   # AOF so Redis Streams survive restarts
-    ports: ["6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -39,7 +39,14 @@ services:
       QUANT_BASE_URL: http://quant:8000
       JWT_SECRET: ${JWT_SECRET:-compose-demo-secret-change-me-0123456789}
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces   # spans to Jaeger
-    ports: ["8080:8080"]
+      # Signed records: with no SIGNING_PRIVATE_KEY a development key is made once and kept on the
+      # signing-dev volume. In production set SIGNING_KEY_REQUIRED=true and pass the real key (docs/signed-records.md).
+      SIGNING_DEV_KEY_FILE: /var/lib/rebalancer/signing/dev-key.json
+      SIGNING_CURRENT_KEY_ID: ${SIGNING_CURRENT_KEY_ID:-}
+      SIGNING_PRIVATE_KEY: ${SIGNING_PRIVATE_KEY:-}
+      SIGNING_KEY_REQUIRED: ${SIGNING_KEY_REQUIRED:-false}
+    volumes: [signing-dev:/var/lib/rebalancer/signing]
+    # No published port: nobody can skip nginx and its quantum-safe TLS to reach Spring directly.
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -56,7 +63,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://rebalancer:rebalancer@postgres:5432/rebalancer
       REDIS_URL: redis://redis:6379/0
-    ports: ["8000:8000"]
+    # No published port: only the API calls the quant engine.
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -72,9 +79,14 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
 
+  # The one way in: HTTPS with the quantum-safe X25519MLKEM768 key exchange on https://localhost:3443.
+  # Port 3000 only redirects there. Mount a real certificate at /etc/nginx/tls (tls.crt, tls.key) in
+  # production; without one a self-signed certificate for localhost is made at start-up.
   web:
     build: ./web
-    ports: ["3000:80"]
+    environment:
+      PUBLIC_HTTPS_PORT: "3443"
+    ports: ["127.0.0.1:3443:443", "127.0.0.1:3000:80"]
     depends_on:
       api: { condition: service_healthy }
 
@@ -92,8 +104,10 @@ services:
   # Observability: metrics (Prometheus + Grafana) and traces (Jaeger). Optional; the app runs without them.
   prometheus:
     image: prom/prometheus:v2.55.1
-    volumes: ["./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
-    ports: ["9090:9090"]
+    volumes:
+      - ./ops/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["127.0.0.1:9090:9090"]
     depends_on: [api, quant]
 
   grafana:
@@ -104,14 +118,15 @@ services:
     volumes:
       - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
-    ports: ["3001:3000"]
+    ports: ["127.0.0.1:3001:3000"]
     depends_on: [prometheus]
 
   jaeger:
     image: jaegertracing/all-in-one:1.62.0
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
-    ports: ["16686:16686"]   # UI; 4318 (OTLP over HTTP) stays inside the compose network
+    ports: ["127.0.0.1:16686:16686"]   # UI; 4318 (OTLP over HTTP) stays inside the compose network
 
 volumes:
   pgdata:
+  signing-dev:
