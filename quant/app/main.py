@@ -21,7 +21,6 @@ from app.config import get_settings
 LOOKBACK_DAYS = 252  # one year of trading days for covariance and correlation
 
 
-
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """With TLS on the API port, Prometheus scrapes a plain port inside the compose network instead
