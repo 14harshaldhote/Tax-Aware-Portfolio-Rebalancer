@@ -8,6 +8,7 @@ import TlsNotice from './components/TlsNotice'
 import { ErrorBox, Loading } from './components/ui'
 import ActivityPage from './pages/ActivityPage'
 import AdminPage from './pages/AdminPage'
+import ChartsPage from './pages/ChartsPage'
 import ClientsPage from './pages/ClientsPage'
 import BacktestPage from './pages/BacktestPage'
 import HarvestPage from './pages/HarvestPage'
@@ -50,6 +51,7 @@ export default function App() {
         <Route path="harvest" element={<HarvestPage />} />
         <Route path="optimize" element={<OptimizePage />} />
         <Route path="transition" element={<TransitionPage />} />
+        <Route path="charts" element={<ChartsPage />} />
         <Route path="backtest" element={<BacktestPage />} />
         <Route path="taxes" element={<TaxPage />} />
         <Route path="activity" element={<ActivityPage />} />

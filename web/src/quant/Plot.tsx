@@ -35,11 +35,25 @@ export default function Plot({ data, layout, height = 320, label }: {
     loadPlotly()
       .then((P) => {
         if (cancelled) return
-        return P.react(el, data, plotLayout(layout, height), config)
+        return P.react(el, data, { ...plotLayout(layout, height), width: el.clientWidth || undefined }, config)
       })
-      .catch(() => !cancelled && setFailed(true))
+      .catch((e: unknown) => {
+        console.error('Chart failed:', e)
+        if (!cancelled) setFailed(true)
+      })
     return () => { cancelled = true }
   }, [data, layout, height])
+
+  // Plotly sizes itself once, at the first draw; follow the card when the grid or window changes.
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => {
+      if (plotly && el.childElementCount && el.clientWidth) plotly.then((P) => P.relayout(el, { width: el.clientWidth })).catch(() => undefined)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   useEffect(() => {
     const el = ref.current

@@ -28,7 +28,7 @@ const axis = {
 const axis3d = {
   gridcolor: 'rgba(255,255,255,0.10)',
   zerolinecolor: 'rgba(255,255,255,0.18)',
-  backgroundcolor: 'rgba(255,255,255,0.02)',
+  backgroundcolor: '#0c1320',
   showbackground: true,
   tickfont: { color: chart.axis, size: 10 },
   title: { font: { color: '#a3aebf', size: 11 } },
@@ -43,24 +43,25 @@ export function plotLayout(own: Partial<Layout> | undefined, height: number): Pa
     paper_bgcolor: 'rgba(0,0,0,0)',
     plot_bgcolor: 'rgba(0,0,0,0)',
     font,
-    margin: { l: 8, r: 8, t: 8, b: 8, ...o.margin },
     hoverlabel: {
       bgcolor: 'rgba(17,25,39,0.92)',
       bordercolor: 'rgba(255,255,255,0.18)',
       font: { color: '#f1f5f9', size: 12, family: font.family },
     },
-    legend: { orientation: 'h', y: 1.08, x: 0, font: { color: '#a3aebf', size: 12 }, bgcolor: 'rgba(0,0,0,0)', ...o.legend },
+    legend: { orientation: 'h', y: 1.12, x: 0, font: { color: '#a3aebf', size: 12 }, bgcolor: 'rgba(0,0,0,0)', ...o.legend },
     hovermode: o.hovermode ?? 'x unified',
     dragmode: o.dragmode ?? 'zoom',
     ...o,
+    margin: { l: 8, r: 8, t: 8, b: 8, ...o.margin },
     xaxis: { ...axis, ...o.xaxis },
     yaxis: { ...axis, ...o.yaxis },
-    scene: o.scene && {
+    ...(o.scene && { scene: {
       ...o.scene,
       xaxis: { ...axis3d, ...o.scene.xaxis },
       yaxis: { ...axis3d, ...o.scene.yaxis },
       zaxis: { ...axis3d, ...o.scene.zaxis },
-      bgcolor: 'rgba(0,0,0,0)',
-    },
+      // Solid, not transparent: some WebGL drivers draw a transparent 3D scene as white.
+      bgcolor: '#070b12',
+    } }),
   } as Partial<Layout>
 }

@@ -6,9 +6,12 @@
   html { color-scheme: dark; font-feature-settings: 'cv11', 'ss01'; }
   body {
     @apply bg-canvas text-slate-900;
+    /* Coloured light behind the glass. Fixed, so it does not repaint on scroll. */
     background-image:
-      radial-gradient(1200px 600px at 85% -10%, rgba(122, 99, 255, 0.10), transparent 60%),
-      radial-gradient(900px 500px at 10% 110%, rgba(34, 216, 245, 0.06), transparent 60%);
+      radial-gradient(900px 600px at 88% -8%, rgba(122, 99, 255, 0.28), transparent 62%),
+      radial-gradient(800px 520px at 4% 104%, rgba(34, 216, 245, 0.18), transparent 60%),
+      radial-gradient(700px 480px at 52% 46%, rgba(214, 64, 159, 0.10), transparent 64%);
+    background-attachment: fixed;
   }
   :focus-visible { @apply outline-none ring-2 ring-sky-400/70 ring-offset-0; }
   ::selection { background: rgba(122, 99, 255, 0.45); }
@@ -16,7 +19,14 @@
 }
 
 @layer components {
-  .card { @apply rounded-2xl border border-white/[0.06] bg-surface/90 p-5 shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset,0_20px_40px_-24px_rgba(0,0,0,0.8)]; }
+  /*
+   * Glass design D (docs/ui-design.md): smoked navy glass at 62% with a 16 px blur on the frame,
+   * cards and floating layers; charts and tables sit in a darker well (80%) so numbers keep at
+   * least 4.5:1 contrast over the brightest light behind them. Clear or white glass failed that test.
+   */
+  .glass { @apply border border-white/[0.09] bg-[rgba(11,18,32,0.62)] backdrop-blur-[16px] backdrop-saturate-150 shadow-[0_1px_0_0_rgba(255,255,255,0.07)_inset,0_24px_48px_-28px_rgba(0,0,0,0.9)]; }
+  .card { @apply glass rounded-2xl p-5; }
+  .well { @apply rounded-xl border border-white/[0.05] bg-[rgba(6,9,15,0.80)] p-3; }
   .card-title { @apply text-[13px] font-semibold tracking-tight text-slate-900; }
   .eyebrow { @apply text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500; }
   .btn { @apply inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
@@ -43,4 +53,14 @@
   }
   select option { background: #0b111a; }
   input[type='range'] { accent-color: #7a63ff; }
+}
+
+/* People who ask the system for less transparency or motion get solid surfaces and no blur. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .card, .well { backdrop-filter: none !important; background-color: #0b111a !important; }
+  .well { background-color: #070b12 !important; }
+  body { background-image: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
