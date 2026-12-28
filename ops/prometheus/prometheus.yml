@@ -4,14 +4,22 @@ global:
 
 rule_files: ["/etc/prometheus/alerts.yml"]   # signed-record alerts
 
+# Both over TLS 1.3 with the X25519MLKEM768 key exchange (Go 1.24+ offers it by default and the
+# servers accept nothing else), so scraped data can't be recorded now and decrypted later. The
+# servers are checked against the metrics authority's ECDSA certificate: Go's TLS can't check ML-DSA
+# certificates yet, so only this identity check is classical.
 scrape_configs:
   - job_name: api
+    scheme: https
     metrics_path: /actuator/prometheus
+    tls_config: &metrics_tls
+      ca_file: /etc/prometheus/pki/metrics-ca.crt
+      min_version: TLS13
     static_configs:
-      - targets: ["api:8080"]
+      - targets: ["api:8443"]
   - job_name: quant
-    # Plain metrics port inside the network: 8000 is mutual TLS with ML-DSA certificates, which
-    # Prometheus's Go TLS can't check yet.
+    scheme: https
     metrics_path: /
+    tls_config: *metrics_tls
     static_configs:
       - targets: ["quant:9100"]

@@ -176,7 +176,7 @@ class SignedResultsTest extends IntegrationTestBase {
     }
 
     private void store(long run, String result, byte[] envelope, java.security.KeyPair key) {
-        byte[] sig = RecordCrypto.sign(ServiceKeys.ALGORITHM, key.getPrivate(), envelope);
+        byte[] sig = RecordCrypto.sign(ServiceKeys.HYBRID, key.getPrivate(), envelope);
         jdbc.update("""
                 UPDATE optimization_run SET result = CAST(? AS jsonb), result_signed = ?, result_signature = ?,
                        result_key_id = 'quant' WHERE id = ?

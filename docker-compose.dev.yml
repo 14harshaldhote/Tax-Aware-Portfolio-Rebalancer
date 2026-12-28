@@ -9,6 +9,8 @@ services:
   redis:
     ports: ["127.0.0.1:6379:6379"]
   api:
+    environment:
+      SERVER_ADDRESS: 0.0.0.0   # so the published plain port answers; never on a server
     ports: ["127.0.0.1:8080:8080"]
   quant:
     ports: ["127.0.0.1:8000:8000"]

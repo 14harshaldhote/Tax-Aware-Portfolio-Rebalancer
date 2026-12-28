@@ -58,7 +58,7 @@ rebalancer:
   # Quantum-safe signed records (ML-DSA). Keys come from configuration only, never from the database.
   # Make a production key with RecordTool keygen (docs/signed-records.md); the private key goes in a
   # secret store. Public keys are added per key id with environment variables:
-  #   REBALANCER_SIGNING_KEYS_K1_ALGORITHM=ML-DSA-65   REBALANCER_SIGNING_KEYS_K1_PUBLICKEY=<base64>
+  #   REBALANCER_SIGNING_KEYS_K1_ALGORITHM=ML-DSA-65+ED25519   REBALANCER_SIGNING_KEYS_K1_PUBLICKEY=<base64>
   # Keep retired public keys listed so old records keep verifying.
   signing:
     current-key-id: ${SIGNING_CURRENT_KEY_ID:}

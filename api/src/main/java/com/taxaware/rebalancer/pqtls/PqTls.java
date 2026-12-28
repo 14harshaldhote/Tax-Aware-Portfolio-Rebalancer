@@ -208,7 +208,7 @@ public final class PqTls {
         return new Configured(context.getSocketFactory(), this, false);
     }
 
-    private static List<Certificate> read(CertificateFactory factory, String pem) throws GeneralSecurityException {
+    static List<Certificate> read(CertificateFactory factory, String pem) throws GeneralSecurityException {
         List<Certificate> out = new ArrayList<>();
         Matcher m = PEM.matcher(pem);
         while (m.find()) {
@@ -221,7 +221,7 @@ public final class PqTls {
         return out;
     }
 
-    private static byte[] der(String pem, String type) {
+    static byte[] der(String pem, String type) {
         Matcher m = PEM.matcher(pem);
         while (m.find()) {
             if (type.equals(m.group(1))) {

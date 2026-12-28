@@ -65,13 +65,13 @@ class RecordCryptoTest {
     void keyRotation() {
         Map<String, String> k1 = RecordKeyring.makeDevelopmentKey("k1");
         RecordKeyring before = new RecordKeyring(new SigningProperties("k1", k1.get("privateKey"),
-                Map.of("k1", new SigningProperties.KeySpec("ML-DSA-65", k1.get("publicKey"))), null, true));
+                Map.of("k1", new SigningProperties.KeySpec(k1.get("algorithm"), k1.get("publicKey"))), null, true));
         byte[] old = before.sign(DATA);
 
         Map<String, String> k2 = RecordKeyring.makeDevelopmentKey("k2");
         RecordKeyring after = new RecordKeyring(new SigningProperties("k2", k2.get("privateKey"), Map.of(
-                "k1", new SigningProperties.KeySpec("ML-DSA-65", k1.get("publicKey")),
-                "k2", new SigningProperties.KeySpec("ML-DSA-65", k2.get("publicKey"))), null, true));
+                "k1", new SigningProperties.KeySpec(k1.get("algorithm"), k1.get("publicKey")),
+                "k2", new SigningProperties.KeySpec(k2.get("algorithm"), k2.get("publicKey"))), null, true));
         assertThat(after.currentKeyId()).isEqualTo("k2");
         var retired = after.trusted("k1").orElseThrow();
         assertThat(RecordCrypto.verify(retired.algorithm(), retired.key(), DATA, old)).isTrue();
@@ -84,7 +84,7 @@ class RecordCryptoTest {
         Map<String, String> a = RecordKeyring.makeDevelopmentKey("a");
         Map<String, String> b = RecordKeyring.makeDevelopmentKey("b");
         assertThatThrownBy(() -> new RecordKeyring(new SigningProperties("a", b.get("privateKey"),
-                Map.of("a", new SigningProperties.KeySpec("ML-DSA-65", a.get("publicKey"))), null, true)))
+                Map.of("a", new SigningProperties.KeySpec(a.get("algorithm"), a.get("publicKey"))), null, true)))
                 .hasMessageContaining("does not match");
         assertThatThrownBy(() -> new RecordKeyring(new SigningProperties(null, null, Map.of(), null, true)))
                 .hasMessageContaining("must be set");
@@ -92,7 +92,7 @@ class RecordCryptoTest {
                 Map.of("a", new SigningProperties.KeySpec("RSA", a.get("publicKey"))), null, true)))
                 .hasMessageContaining("not allowed");
         assertThatThrownBy(() -> new RecordKeyring(new SigningProperties("Bad-Id", a.get("privateKey"),
-                Map.of("Bad-Id", new SigningProperties.KeySpec("ML-DSA-65", a.get("publicKey"))), null, true)))
+                Map.of("Bad-Id", new SigningProperties.KeySpec(a.get("algorithm"), a.get("publicKey"))), null, true)))
                 .hasMessageContaining("lowercase");
     }
 

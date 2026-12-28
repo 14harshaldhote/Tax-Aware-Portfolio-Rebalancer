@@ -1,7 +1,13 @@
-"""ML-DSA signatures between the services: the engine's results, and every queue message.
+"""Hybrid signatures between the services: the engine's results, and every queue message.
 
-Each service has an ML-DSA-65 key of its own (the quant engine and the worker share the "quant" key)
-and the public keys of the others, all made by the pki service. Off unless SIGNING_KEY_FILE is set.
+Each service has a key of its own (the quant engine and the worker share the "quant" key) and the
+public keys of the others, all made by the pki service. Off unless SIGNING_KEY_FILE is set.
+
+A key file with two PEM blocks is a hybrid key: ML-DSA-65 (post-quantum, FIPS 204) and Ed25519
+(classical). It signs with both, and a signer whose public key file holds both must send both
+signatures, each valid, so a forger has to break both. The signature is the two joined: a 4-byte
+big-endian length, the ML-DSA part, the Ed25519 part (as RecordCrypto.join in Java). A file with
+one ML-DSA-65 block is a plain ML-DSA-65 key, as an older pki volume holds.
 
 What is signed is an unambiguous encoding of a flat string map, the same in Java
 (com.taxaware.rebalancer.servicekeys.SignedMap):
@@ -15,12 +21,15 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
+import struct
 import time
 import uuid
 from functools import lru_cache
 from pathlib import Path
 
 from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey, MLDSA65PublicKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key, load_pem_public_key
 
@@ -35,14 +44,61 @@ RESULT_KIND = "OPTIMIZATION_RESULT"
 log = logging.getLogger("security")
 
 
+PrivatePair = tuple[MLDSA65PrivateKey, Ed25519PrivateKey | None]
+PublicPair = tuple[MLDSA65PublicKey, Ed25519PublicKey | None]
+_PEM = re.compile(rb"-----BEGIN ([A-Z ]+)-----[A-Za-z0-9+/=\s]+-----END \1-----")
+
+
+def join(pq: bytes, classic: bytes) -> bytes:
+    return struct.pack(">I", len(pq)) + pq + classic
+
+
+def split(joined: bytes) -> tuple[bytes, bytes]:
+    if len(joined) < 6:
+        raise ValueError("not a hybrid signature")
+    (n,) = struct.unpack(">I", joined[:4])
+    if n <= 0 or n > len(joined) - 5:
+        raise ValueError("not a hybrid signature")
+    return joined[4 : 4 + n], joined[4 + n :]
+
+
+def _blocks(data: bytes) -> list[bytes]:
+    return [m.group(0) for m in _PEM.finditer(data)]
+
+
+def load_private(data: bytes) -> PrivatePair:
+    blocks = [load_pem_private_key(b, None) for b in _blocks(data)]
+    if len(blocks) == 1 and isinstance(blocks[0], MLDSA65PrivateKey):
+        return blocks[0], None
+    if len(blocks) == 2 and isinstance(blocks[0], MLDSA65PrivateKey) and isinstance(blocks[1], Ed25519PrivateKey):
+        return blocks[0], blocks[1]
+    raise RuntimeError("a signing key file must hold ML-DSA-65, or ML-DSA-65 then Ed25519")
+
+
+def load_public(data: bytes) -> PublicPair:
+    blocks = [load_pem_public_key(b) for b in _blocks(data)]
+    if len(blocks) == 1 and isinstance(blocks[0], MLDSA65PublicKey):
+        return blocks[0], None
+    if len(blocks) == 2 and isinstance(blocks[0], MLDSA65PublicKey) and isinstance(blocks[1], Ed25519PublicKey):
+        return blocks[0], blocks[1]
+    raise RuntimeError("a public key file must hold ML-DSA-65, or ML-DSA-65 then Ed25519")
+
+
 class Keys:
-    def __init__(self, key_id: str, private: MLDSA65PrivateKey, trusted: dict[str, MLDSA65PublicKey]):
+    def __init__(self, key_id: str, private: PrivatePair, trusted: dict[str, PublicPair]):
         self.key_id = key_id
         self.private = private
         self.trusted = trusted
 
+    @property
+    def hybrid(self) -> bool:
+        return self.private[1] is not None
+
     def sign(self, data: bytes) -> bytes:
-        return self.private.sign(data)
+        pq, classic = self.private
+        if classic is None:
+            return pq.sign(data)
+        return join(pq.sign(data), classic.sign(data))
 
     def verify(self, key_id: str, data: bytes, signature: bytes, allowed: set[str] | None = None) -> bool:
         if allowed is not None and key_id not in allowed:
@@ -50,8 +106,15 @@ class Keys:
         key = self.trusted.get(key_id)
         if key is None:
             return False
+        pq, classic = key
         try:
-            key.verify(signature, data)
+            if classic is None:
+                pq.verify(signature, data)
+                return True
+            # A hybrid signer must always send both, and both must hold.
+            pq_sig, classic_sig = split(signature)
+            pq.verify(pq_sig, data)
+            classic.verify(classic_sig, data)
             return True
         except (InvalidSignature, ValueError):
             return False
@@ -92,18 +155,22 @@ def keys() -> Keys | None:
     s = get_settings()
     if not s.signing_key_file:
         return None
-    private = load_pem_private_key(Path(s.signing_key_file).read_bytes(), None)
-    if not isinstance(private, MLDSA65PrivateKey):
-        raise RuntimeError("SIGNING_KEY_FILE must be an ML-DSA-65 key")
-    trusted: dict[str, MLDSA65PublicKey] = {}
+    private = load_private(Path(s.signing_key_file).read_bytes())
+    trusted: dict[str, PublicPair] = {}
     for pub in sorted(Path(s.trusted_keys_dir or "/nonexistent").glob("*.pub")):
-        key = load_pem_public_key(pub.read_bytes())
-        if not isinstance(key, MLDSA65PublicKey):
-            raise RuntimeError(f"{pub} is not an ML-DSA-65 public key")
-        trusted[pub.stem] = key
+        try:
+            trusted[pub.stem] = load_public(pub.read_bytes())
+        except RuntimeError as e:
+            raise RuntimeError(f"{pub}: {e}") from e
     if s.signing_key_id not in trusted:
         raise RuntimeError(f"No public key for this service's own key id {s.signing_key_id!r} in TRUSTED_KEYS_DIR")
-    return Keys(s.signing_key_id, private, trusted)
+    k = Keys(s.signing_key_id, private, trusted)
+    probe = b"service-keys self test"
+    if (trusted[s.signing_key_id][1] is None) != (private[1] is None) or not k.verify(
+        s.signing_key_id, probe, k.sign(probe)
+    ):
+        raise RuntimeError(f"SIGNING_KEY_FILE does not match {s.signing_key_id}.pub")
+    return k
 
 
 # --- results ------------------------------------------------------------------------------------

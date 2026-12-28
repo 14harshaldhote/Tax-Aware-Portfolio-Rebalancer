@@ -23,12 +23,16 @@ LOOKBACK_DAYS = 252  # one year of trading days for covariance and correlation
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """With TLS on the API port, Prometheus scrapes a plain port inside the compose network instead
-    (its Go TLS can't check the ML-DSA certificates)."""
-    port = get_settings().metrics_port
-    if port:
-        start_http_server(port)
-        logging.getLogger(__name__).info("Prometheus metrics also on plain port %s", port)
+    """Prometheus can't check the API port's ML-DSA certificate, so it scrapes a port of its own:
+    TLS with an ECDSA certificate and the post-quantum key exchange, or plain HTTP without a certificate."""
+    s = get_settings()
+    if s.metrics_port:
+        if s.metrics_cert_file and s.metrics_key_file:
+            start_http_server(s.metrics_port, certfile=s.metrics_cert_file, keyfile=s.metrics_key_file)
+            logging.getLogger(__name__).info("Prometheus metrics on TLS port %s", s.metrics_port)
+        else:
+            start_http_server(s.metrics_port)
+            logging.getLogger(__name__).info("Prometheus metrics on plain port %s", s.metrics_port)
     yield
 
 

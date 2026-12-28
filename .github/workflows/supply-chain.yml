@@ -36,7 +36,7 @@ jobs:
       # With the RELEASE_SIGNING_KEY secret (ops/supply-chain/sign-manifest.sh keygen), sign with it
       # and check against the committed public key. Without it (forks, PRs), prove the path works
       # with a throwaway key: sign, verify, and check that a changed SBOM is caught.
-      - name: Sign the manifest with ML-DSA-65
+      - name: Sign the manifest with ML-DSA-65 + Ed25519 (hybrid)
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
@@ -53,6 +53,12 @@ jobs:
           cp -r /tmp/changed ./changed
           if ops/supply-chain/sign-manifest.sh verify keys/release.pub changed; then
             echo "a changed SBOM passed" >&2; exit 1
+          fi
+          # A hybrid key needs both signatures: dropping the Ed25519 one must fail too.
+          rm -rf changed && cp -r supply-chain changed && rm -f changed/manifest.txt.ed25519.sig
+          if grep -c 'BEGIN PUBLIC KEY' keys/release.pub | grep -qx 2 \
+             && ops/supply-chain/sign-manifest.sh verify keys/release.pub changed; then
+            echo "a manifest without its Ed25519 signature passed" >&2; exit 1
           fi
           rm -rf keys changed
       # The same images the manifest names (same image ids), so the signed manifest covers them.

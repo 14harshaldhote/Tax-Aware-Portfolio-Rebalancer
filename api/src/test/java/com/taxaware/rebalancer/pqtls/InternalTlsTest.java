@@ -6,17 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.StringWriter;
-import java.math.BigInteger;
 import java.net.InetAddress;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.PrivateKey;
 import java.security.Provider;
-import java.security.cert.X509Certificate;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.Date;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -24,17 +15,7 @@ import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 import com.taxaware.rebalancer.quant.QuantClient;
-import org.bouncycastle.asn1.x500.X500Name;
-import org.bouncycastle.asn1.x509.BasicConstraints;
-import org.bouncycastle.asn1.x509.Extension;
-import org.bouncycastle.asn1.x509.GeneralName;
-import org.bouncycastle.asn1.x509.GeneralNames;
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
-import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
-import org.bouncycastle.openssl.jcajce.JcaPKCS8Generator;
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -46,9 +27,9 @@ class InternalTlsTest {
 
     private static final Provider BC = new BouncyCastleProvider();
 
-    private final Authority ca = new Authority("ML-DSA-65");
-    private final Pem server = ca.issue("quant", "ML-DSA-65");
-    private final Pem client = ca.issue("api", "ML-DSA-65");
+    private final TestPki.Authority ca = new TestPki.Authority("ML-DSA-65");
+    private final TestPki.Pem server = ca.issue("quant", "ML-DSA-65");
+    private final TestPki.Pem client = ca.issue("api", "ML-DSA-65");
 
     @Test
     void mutualTlsWithMlKemAndMlDsaCertificatesConnects() throws Exception {
@@ -66,8 +47,8 @@ class InternalTlsTest {
 
     @Test
     void aClassicalServerCertificateIsRefused() {
-        Authority classical = new Authority("EC");
-        Pem ecServer = classical.issue("quant", "EC");
+        TestPki.Authority classical = new TestPki.Authority("EC");
+        TestPki.Pem ecServer = classical.issue("quant", "EC");
         // The client trusts this authority too; only the certificate's signature is classical.
         PqTls serverTls = tls(classical, ecServer, List.of("X25519MLKEM768"));
         PqTls clientTls = PqTls.fromPem(classical.pem() + ca.pem(), client.cert(), client.key(),
@@ -77,7 +58,7 @@ class InternalTlsTest {
 
     @Test
     void aCertificateFromAnotherAuthorityIsRefused() {
-        Authority other = new Authority("ML-DSA-65");
+        TestPki.Authority other = new TestPki.Authority("ML-DSA-65");
         PqTls impostor = tls(other, other.issue("quant", "ML-DSA-65"), List.of("X25519MLKEM768"));
         assertThatThrownBy(() -> talk(impostor, tls(ca, client, PqTls.DEFAULT_GROUPS), "quant"))
                 .isInstanceOf(IOException.class);
@@ -94,8 +75,8 @@ class InternalTlsTest {
     @Test
     void theServerRefusesAClientWithoutACertificateFromTheAuthority() {
         PqTls serverTls = tls(ca, server, List.of("X25519MLKEM768"));
-        Authority other = new Authority("ML-DSA-65");
-        Pem stranger = other.issue("api", "ML-DSA-65");
+        TestPki.Authority other = new TestPki.Authority("ML-DSA-65");
+        TestPki.Pem stranger = other.issue("api", "ML-DSA-65");
         PqTls strangerTls = PqTls.fromPem(ca.pem(), stranger.cert(), stranger.key(), PqTls.DEFAULT_GROUPS,
                 PqTls.DEFAULT_SIGNATURE_SCHEMES);
         assertThatThrownBy(() -> talk(serverTls, strangerTls, "quant")).isInstanceOf(Exception.class);
@@ -125,7 +106,7 @@ class InternalTlsTest {
 
     @Test
     void theQuantClientSpeaksHttpOverIt() throws Exception {
-        Pem localhost = ca.issue("localhost", "ML-DSA-65");
+        TestPki.Pem localhost = ca.issue("localhost", "ML-DSA-65");
         PqTls serverTls = tls(ca, localhost, List.of("X25519MLKEM768"));
         try (SSLServerSocket listener = listen(serverTls)) {
             CompletableFuture<Void> served = CompletableFuture.runAsync(() -> {
@@ -168,7 +149,7 @@ class InternalTlsTest {
 
     // ---------------------------------------------------------------------------------------
 
-    private static PqTls tls(Authority ca, Pem me, List<String> groups) {
+    private static PqTls tls(TestPki.Authority ca, TestPki.Pem me, List<String> groups) {
         return PqTls.fromPem(ca.pem(), me.cert(), me.key(), groups, PqTls.DEFAULT_SIGNATURE_SCHEMES);
     }
 
@@ -213,76 +194,5 @@ class InternalTlsTest {
                 return "refused";
             }
         });
-    }
-
-    private record Pem(String cert, String key) { }
-
-    /** A throwaway certificate authority. */
-    private static final class Authority {
-        private final KeyPair keys;
-        private final X509Certificate cert;
-        private final String sigAlg;
-
-        Authority(String algorithm) {
-            this.sigAlg = "EC".equals(algorithm) ? "SHA256withECDSA" : algorithm;
-            this.keys = generate(algorithm);
-            X500Name name = new X500Name("CN=test CA " + algorithm);
-            this.cert = sign(name, name, keys.getPublic(), true, null);
-        }
-
-        String pem() {
-            return toPem(cert);
-        }
-
-        Pem issue(String dns, String algorithm) {
-            KeyPair leaf = generate(algorithm);
-            X509Certificate c = sign(new X500Name(cert.getSubjectX500Principal().getName()), new X500Name("CN=" + dns),
-                    leaf.getPublic(), false, dns);
-            return new Pem(toPem(c), toPem(leaf.getPrivate()));
-        }
-
-        private X509Certificate sign(X500Name issuer, X500Name subject, java.security.PublicKey key, boolean isCa,
-                String dns) {
-            try {
-                Instant now = Instant.now();
-                JcaX509v3CertificateBuilder b = new JcaX509v3CertificateBuilder(issuer,
-                        BigInteger.valueOf(now.toEpochMilli()), Date.from(now.minus(1, ChronoUnit.HOURS)),
-                        Date.from(now.plus(1, ChronoUnit.DAYS)), subject, key);
-                b.addExtension(Extension.basicConstraints, true, new BasicConstraints(isCa));
-                if (dns != null) {
-                    b.addExtension(Extension.subjectAlternativeName, false,
-                            new GeneralNames(new GeneralName(GeneralName.dNSName, dns)));
-                }
-                PrivateKey signer = keys == null ? null : keys.getPrivate();
-                return new JcaX509CertificateConverter().setProvider(BC).getCertificate(
-                        b.build(new JcaContentSignerBuilder(sigAlg).setProvider(BC).build(signer)));
-            } catch (Exception e) {
-                throw new IllegalStateException(e);
-            }
-        }
-
-        private static KeyPair generate(String algorithm) {
-            try {
-                KeyPairGenerator g = KeyPairGenerator.getInstance(algorithm, BC);
-                if ("EC".equals(algorithm)) {
-                    g.initialize(256);
-                }
-                return g.generateKeyPair();
-            } catch (Exception e) {
-                throw new IllegalStateException(e);
-            }
-        }
-
-        private static String toPem(Object o) {
-            try {
-                StringWriter w = new StringWriter();
-                try (JcaPEMWriter pem = new JcaPEMWriter(w)) {
-                    pem.writeObject(o instanceof PrivateKey k ? new JcaPKCS8Generator(k, null) : o);
-                }
-                return w.toString();
-            } catch (IOException e) {
-                throw new IllegalStateException(e);
-            }
-        }
     }
 }
