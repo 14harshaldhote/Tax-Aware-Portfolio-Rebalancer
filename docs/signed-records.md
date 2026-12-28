@@ -27,6 +27,7 @@ The private key is never stored in Postgres, so this works the same on any datab
 | --- | --- | --- |
 | Browser to nginx | Sign-ins, holdings and tax data can be recorded now and decrypted later | ML-KEM + X25519 |
 | Inside the stack (API, quant engine, worker, Postgres, Redis) | The same data crosses these links, and they leave the machine once the database or Redis is a cloud service | ML-KEM key exchange and ML-DSA certificates, mutual |
+| Proposals from the quant engine, queue messages | Whoever can write to Postgres or Redis could change a proposal before approval, or queue fake work | ML-DSA, per service key |
 | Booked trades and approvals | A firm must prove for years who approved what, at what price | ML-DSA |
 | Yearly tax statement | An accountant relies on it without trusting the firm's server | ML-DSA |
 | Audit trail | Hash-chained already; a superuser could rebuild the chain, a signed checkpoint can't be rebuilt | ML-DSA |
@@ -189,6 +190,32 @@ every client and server is ours: TLS 1.3 and the hybrid group only.
   ML-KEM would need Bouncy Castle inside Tomcat; until Java's own TLS supports ML-KEM, nginx and the
   API should run side by side on one host (or in one pod).
 
+## Signed results and queue messages
+
+TLS protects a link, not what is stored at either end or what waits in Redis. So the services also
+sign the data itself with **ML-DSA-65**, each with its own key from the `pki` service (`/pki/keys`;
+each service gets its private key as `sign.key` and every public key under `trusted/`). The quant
+engine and its worker sign as `quant`, the API as `api`.
+
+- **Results:** the quant engine signs each solved proposal together with the run id, portfolio id,
+  portfolio version and key id (`optimization_run.result_signed`, `result_signature`,
+  `result_key_id`, migration V12). The API checks it before it shows or approves a proposal: signed
+  by `quant`, for this very run, and the same as the stored result. Approval books the trades from
+  the signed copy. Anything else is refused with 409 and written to the audit trail as
+  `RESULT_CHECK_FAILED`, so a proposal edited in Postgres can't be approved.
+- **Queue messages:** every message on every stream carries `sk` (key id), `mid` (unique id), `ts`
+  (time) and `sig` (over every other field and the stream name). The worker takes
+  `optimization.requested` only from `api`; the API takes `optimization.completed` and
+  `prices.eod.loaded` only from `quant` (or its own replays). A message that is unsigned, changed,
+  from the wrong service, older than a week or a copy of one already seen (Redis remembers each
+  `mid` for a week) is not handled: it is parked on the dead-letter stream with a `refused:` error
+  and logged as `SECURITY_ALERT FORGED_MESSAGE`. Such a message can't be replayed, because replay
+  would sign it with the API's key and make it genuine.
+- **The encoding:** sorted `len:key,len:value,` pairs after `v1;`, lengths in UTF-8 bytes
+  (`SignedMap` in Java, `encode` in `app/signing.py`). A shared test vector keeps both sides equal.
+- **Off switch:** `rebalancer.service-keys.enabled` (API) and `SIGNING_KEY_FILE` (Python). Compose
+  turns both on; with them off nothing is signed or checked.
+
 `ops/tls/check-quantum-safe-tls.sh` checks all of this against the running stack: each server
 negotiates X25519MLKEM768 with an ML-DSA certificate, and each refuses a plain connection, a
 classical-only client and a client without a certificate.
@@ -212,6 +239,12 @@ classical-only client and a client without a certificate.
 - `InternalTlsTest` (10 tests): mutual TLS with ML-KEM and ML-DSA connects; a server without the
   hybrid group, a classical certificate, another authority's certificate, the wrong host name and a
   client without a certificate are all refused; HTTP to the quant engine works over it
+- `SignedResultsTest`, `MessageSigningTest`, `SignedMapTest` (22 tests) and `test_signing.py`
+  (13 tests): a properly signed proposal is approved; an unsigned one, one edited in the database,
+  one signed for another run, one signed by the API's key and one signed by a stranger are refused
+  with an alert; a changed, moved, unsigned, old or replayed message and a stranger using a trusted
+  key name are refused; the worker parks a forged request without solving it; a forged message
+  can't be replayed; Java and Python make the same bytes
 
 ## The thinking behind it
 

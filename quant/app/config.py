@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     tls_ca_file: str | None = None
     tls_cert_file: str | None = None
     tls_key_file: str | None = None
+    # ML-DSA signatures on results and queue messages (app/signing.py): this service's key and a folder
+    # of trusted public keys named <key id>.pub. Off when no key file is set.
+    signing_key_id: str = "quant"
+    signing_key_file: str | None = None
+    trusted_keys_dir: str | None = None
     # Plain-HTTP port for Prometheus when the API port is TLS-only (its Go TLS can't check ML-DSA certificates).
     metrics_port: int | None = None
     # What a solve does when the price data is stale or incomplete (app/market_data.py):

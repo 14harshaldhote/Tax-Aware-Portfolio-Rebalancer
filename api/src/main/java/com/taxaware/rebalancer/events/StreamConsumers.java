@@ -1,9 +1,12 @@
 package com.taxaware.rebalancer.events;
 
 import com.taxaware.rebalancer.backtest.BacktestService;
+import com.taxaware.rebalancer.servicekeys.MessageSigning;
 import java.net.InetAddress;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -28,26 +31,37 @@ import org.springframework.stereotype.Component;
  *   <li>optimization.completed: log the outcome with the run id in the MDC (searchable logs).</li>
  * </ul>
  * Each message is acknowledged after it is handled, so a restart re-delivers anything unfinished.
+ * With service keys on, both streams only take messages signed by the quant engine (or replayed by the
+ * API): anything else is
+ * parked on the dead-letter stream unhandled and raised as a security alert.
  */
 @Component
 @ConditionalOnProperty(name = "rebalancer.streams.consumers-enabled", havingValue = "true", matchIfMissing = true)
 public class StreamConsumers implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(StreamConsumers.class);
+    /**
+     * Who may send on the streams read here: prices and results come from the quant engine, and the
+     * API itself signs a message an operator replays from the dead-letter stream.
+     */
+    private static final Set<String> QUANT = Set.of("quant", "api");
 
     private final RedisConnectionFactory connections;
     private final StringRedisTemplate redis;
     private final BacktestService backtests;
     private final DeadLetters deadLetters;
+    private final MessageSigning signing;
     private final String consumerName;
     private StreamMessageListenerContainer<String, MapRecord<String, String, String>> container;
 
     public StreamConsumers(RedisConnectionFactory connections, StringRedisTemplate redis, BacktestService backtests,
-                           DeadLetters deadLetters, @Value("${rebalancer.streams.consumer-name:}") String consumerName) {
+                           DeadLetters deadLetters, MessageSigning signing,
+                           @Value("${rebalancer.streams.consumer-name:}") String consumerName) {
         this.connections = connections;
         this.redis = redis;
         this.backtests = backtests;
         this.deadLetters = deadLetters;
+        this.signing = signing;
         this.consumerName = consumerName.isBlank() ? "api-" + hostname() : consumerName;
     }
 
@@ -88,6 +102,15 @@ public class StreamConsumers implements SmartLifecycle {
         container.receive(Consumer.from(Streams.API_GROUP, consumerName),
                 StreamOffset.create(stream, ReadOffset.lastConsumed()),
                 message -> {
+                    Optional<String> refused = signing.check(stream, message.getId().getValue(), message.getValue(),
+                            QUANT);
+                    if (refused.isPresent()) {
+                        signing.alert(stream, message.getId().getValue(), refused.get());
+                        deadLetters.park(stream, message.getId().getValue(), message.getValue(),
+                                DeadLetters.REFUSED + refused.get(), consumerName);
+                        redis.opsForStream().acknowledge(stream, Streams.API_GROUP, message.getId());
+                        return;
+                    }
                     try {
                         handler.accept(message);
                     } catch (RuntimeException e) {

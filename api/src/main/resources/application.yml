@@ -102,3 +102,12 @@ quant:
 #   cert-file: /pki/tls.crt       # REBALANCER_INTERNAL_TLS_CERT_FILE
 #   key-file: /pki/tls.key        # REBALANCER_INTERNAL_TLS_KEY_FILE
 #   groups: [X25519MLKEM768]      # the default: hybrid only, no fallback inside the stack
+
+# ML-DSA-65 signatures between the services (docs/adr/0012). Off by default; Compose turns it on with
+# keys from the pki service. With it on, every queue message is signed and checked, and a proposal is
+# shown or approved only with the quant engine's valid signature for that very run.
+# rebalancer.service-keys:
+#   enabled: true                 # REBALANCER_SERVICE_KEYS_ENABLED
+#   key-id: api                   # REBALANCER_SERVICE_KEYS_KEY_ID
+#   key-file: /pki/sign.key       # REBALANCER_SERVICE_KEYS_KEY_FILE
+#   trusted-dir: /pki/trusted     # REBALANCER_SERVICE_KEYS_TRUSTED_DIR (<key id>.pub files)

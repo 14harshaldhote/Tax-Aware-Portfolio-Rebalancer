@@ -15,3 +15,4 @@ reasoning matters more than the prose.
 | [0008](0008-shrinkage-by-default.md) | Ledoit-Wolf shrinkage as the default risk model |
 | [0010](0010-quantum-safe-records-and-tls.md) | Quantum-safe signed records (ML-DSA) and HTTPS (ML-KEM hybrid) |
 | [0011](0011-post-quantum-links-inside-the-stack.md) | Post-quantum TLS (ML-KEM + ML-DSA) on every link inside the stack |
+| [0012](0012-signed-results-and-messages.md) | The services sign their results and queue messages with ML-DSA |

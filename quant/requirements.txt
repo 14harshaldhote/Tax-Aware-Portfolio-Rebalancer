@@ -9,3 +9,4 @@ scipy>=1.13,<2
 cvxpy>=1.9.3,<2
 redis>=5.0,<7
 prometheus-client>=0.26.0,<1
+cryptography>=51,<52  # ML-DSA (FIPS 204) signatures on results and queue messages

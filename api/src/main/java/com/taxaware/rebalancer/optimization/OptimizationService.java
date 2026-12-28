@@ -17,6 +17,8 @@ import com.taxaware.rebalancer.quant.QuantDtos.OptimizeResult;
 import com.taxaware.rebalancer.quant.QuantJson;
 import com.taxaware.rebalancer.security.CurrentUser;
 import com.taxaware.rebalancer.security.ForbiddenException;
+import com.taxaware.rebalancer.servicekeys.ResultSignatures;
+import com.taxaware.rebalancer.servicekeys.ServiceKeys;
 import com.taxaware.rebalancer.signing.SignedRecordService;
 import com.taxaware.rebalancer.trade.TradeDtos.BuyRequest;
 import com.taxaware.rebalancer.trade.TradeReason;
@@ -50,6 +52,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class OptimizationService {
 
+    private static final Logger ALERT = LoggerFactory.getLogger("SECURITY_ALERT");
     private static final Logger log = LoggerFactory.getLogger(OptimizationService.class);
     static final double DEFAULT_LAMBDA = 0.05;
 
@@ -63,11 +66,12 @@ public class OptimizationService {
     private final AuditService audit;
     private final WashSaleService washSales;
     private final SignedRecordService records;
+    private final ServiceKeys serviceKeys;
 
     public OptimizationService(OptimizationRunRepository runs, PortfolioRepository portfolios, QuantJson json,
                                TradeService trades, TransactionTemplate tx, Outbox outbox,
                                ApplicationEventPublisher events, AuditService audit,
-                               WashSaleService washSales, SignedRecordService records) {
+                               WashSaleService washSales, SignedRecordService records, ServiceKeys serviceKeys) {
         this.runs = runs;
         this.portfolios = portfolios;
         this.json = json;
@@ -78,6 +82,7 @@ public class OptimizationService {
         this.audit = audit;
         this.washSales = washSales;
         this.records = records;
+        this.serviceKeys = serviceKeys;
     }
 
     public RunView propose(long portfolioId, ProposeRequest request) {
@@ -164,7 +169,8 @@ public class OptimizationService {
                     + " was made (version " + run.getBasedOnVersion() + ", now " + portfolio.getVersion()
                     + "). Run the optimizer again.");
         }
-        OptimizeResult proposal = json.read(run.getResult(), OptimizeResult.class);
+        // With service keys on, the trades come from the quant engine's signed result, never the stored copy.
+        OptimizeResult proposal = json.read(signedResult(run), OptimizeResult.class);
         TradeReason reason = run.getKind() == RunKind.TRANSITION ? TradeReason.TRANSITION : TradeReason.REBALANCE;
 
         Map<Long, Map<Long, BigDecimal>> sellsBySecurity = new TreeMap<>();
@@ -230,8 +236,55 @@ public class OptimizationService {
         return runs.findById(id).orElseThrow(() -> new NotFoundException("Optimisation run " + id + " not found"));
     }
 
+    /**
+     * The result JSON, checked against the quant engine's ML-DSA signature when service keys are on:
+     * signed by the "quant" key, for this run, portfolio and portfolio version, and the same as the
+     * stored jsonb. Any failure is refused with 409 and raised as a security alert.
+     */
+    private String signedResult(OptimizationRun run) {
+        if (!serviceKeys.enabled() || run.getResult() == null) {
+            return run.getResult();
+        }
+        ResultSignatures.Checked checked = ResultSignatures.check(serviceKeys, run.getId(), run.getPortfolioId(),
+                run.getBasedOnVersion(), run.getResultSigned(), run.getResultSignature(), run.getResultKeyId());
+        ResultSignatures.Failure failure = checked.failure();
+        if (checked.ok() && !sameJson(checked.resultJson(), run.getResult())) {
+            failure = ResultSignatures.Failure.CHANGED;
+        }
+        if (failure != null) {
+            ALERT.error("SECURITY_ALERT RESULT_CHECK_FAILED: run={} portfolio={} reason={}", run.getId(),
+                    run.getPortfolioId(), failure);
+            try {
+                audit.recordAlert("RESULT_CHECK_FAILED", "optimization_run", run.getId(), run.getPortfolioId(),
+                        Map.of("reason", failure.name(), "keyId", String.valueOf(run.getResultKeyId())));
+            } catch (RuntimeException e) {
+                ALERT.error("Could not write the audit alert for run {}", run.getId(), e);
+            }
+            throw new ConflictException("Proposal " + run.getId() + " failed its quant engine signature check ("
+                    + failure + "). The security team has been alerted.");
+        }
+        return checked.resultJson();
+    }
+
+    /** Equal as JSON, with numbers compared by value, since jsonb rewrites the text it stores. */
+    private boolean sameJson(String a, String b) {
+        try {
+            return json.mapper().readTree(a).equals(NUMERIC, json.mapper().readTree(b));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            return false;
+        }
+    }
+
+    private static final java.util.Comparator<com.fasterxml.jackson.databind.JsonNode> NUMERIC = (x, y) -> {
+        if (x.isNumber() && y.isNumber()) {
+            return x.decimalValue().compareTo(y.decimalValue());
+        }
+        return x.equals(y) ? 0 : 1;
+    };
+
     private RunView view(OptimizationRun r) {
-        OptimizeResult proposal = r.getResult() == null ? null : json.read(r.getResult(), OptimizeResult.class);
+        String result = signedResult(r);
+        OptimizeResult proposal = result == null ? null : json.read(result, OptimizeResult.class);
         return new RunView(r.getId(), r.getPortfolioId(), r.getKind(), r.getStatus(), r.getLambdaTax(),
                 r.getCreatedAt(), r.getCompletedAt(), r.getTrackingErrorBefore(), r.getTrackingErrorAfter(),
                 r.getEstTaxCost(), r.getEstTaxSaved(), r.getError(), proposal, r.getCreatedBy(), r.getDecidedBy(),
