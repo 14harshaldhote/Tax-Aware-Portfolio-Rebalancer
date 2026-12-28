@@ -151,6 +151,7 @@ roles, so no request needs a lookup to know what the caller may do.
 | Encrypted client data | The custodian account number is stored AES-256-GCM encrypted (random IV, auth tag) and only ever returned masked (`••••6789`). A database dump or backup alone reveals nothing. | `FieldCipher` |
 | Signed records | Every booked trade, every approval, each finished year's tax statement and a nightly audit checkpoint is signed with ML-DSA-65 (post-quantum, FIPS 204). Before the tax report or a record download, each signature is checked against a key the configuration trusts and the signed facts are compared with the rows; any mismatch is 409 plus a `RECORD_CHECK_FAILED` alert. Record numbers are gapless and the table is append-only. Details in [signed-records.md](signed-records.md). | `signing/`, `V11__signed_records.sql` |
 | Quantum-safe HTTPS | nginx is the only published entry point and offers X25519MLKEM768 first; older clients fall back to X25519 or P-256. `ops/tls/check-quantum-safe-tls.sh` proves it in CI. | `web/nginx.conf`, `docker-compose.yml` |
+| Post-quantum links inside the stack | API to quant engine, Postgres and Redis, and the worker and seed job to Postgres and Redis: TLS 1.3 with X25519MLKEM768 only and ML-DSA-65 certificates from the stack's own authority (the `pki` service). Mutual where the server needs to know the caller (quant engine, Redis). Plain, classical and certificate-less connections are refused. Java uses Bouncy Castle's TLS for these links only. | `pqtls/`, `ops/pki/`, `ops/tls/`, `docker-compose.yml` |
 
 Set `JWT_SECRET` and `DATA_KEY` (32 bytes, base64) outside local use; in Azure both come from Key Vault.
 Do the same for the signing key (`SIGNING_CURRENT_KEY_ID`, `SIGNING_PRIVATE_KEY`, `SIGNING_KEY_REQUIRED=true`);
@@ -246,13 +247,19 @@ builds and reflection configuration for Hibernate; not worth it for a service th
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
+eval "$(./ops/pki/export-dev-certs.sh | grep '^export')"   # Postgres and Redis accept only post-quantum TLS
 cd api && mvn spring-boot:run                       # creates the schema via Flyway
 cd quant && pip install -r requirements-dev.txt
 python -m scripts.seed                               # prices + demo portfolios
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --ssl-certfile ../.pki/quant/tls.crt --ssl-keyfile ../.pki/quant/tls.key \
+  --ssl-ca-certs ../.pki/quant/ca.crt --ssl-cert-reqs 2   # the API calls it over mutual TLS
 python -m app.worker                                 # solves queued proposals
 cd web && npm install && npm run dev               # http://localhost:5173, proxies /api to :8080
 ```
+
+`export-dev-certs.sh` copies the stack's internal certificates into `.pki/` (git-ignored) and prints
+the settings each service needs; it also prints the `psql` and `redis-cli` commands. The unit tests
+need none of this: internal TLS is off unless switched on.
 
 ### Tests
 

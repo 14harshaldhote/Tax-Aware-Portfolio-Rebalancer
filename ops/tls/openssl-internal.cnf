@@ -1,0 +1,14 @@
+# OpenSSL settings for the links inside the stack (OPENSSL_CONF points here in the quant, worker,
+# seed and Redis containers). Only TLS 1.3 with the hybrid post-quantum key exchange: every client
+# and server inside the stack supports it, so nothing needs a fallback.
+openssl_conf = openssl_init
+
+[openssl_init]
+ssl_conf = ssl_module
+
+[ssl_module]
+system_default = tls_internal
+
+[tls_internal]
+MinProtocol = TLSv1.3
+Groups = X25519MLKEM768

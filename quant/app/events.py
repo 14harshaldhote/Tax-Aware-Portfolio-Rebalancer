@@ -30,7 +30,21 @@ log = logging.getLogger(__name__)
 
 
 def client() -> redis.Redis:
-    return redis.Redis.from_url(get_settings().redis_url, decode_responses=True)
+    s = get_settings()
+    if s.redis_url.startswith("rediss://"):
+        if not (s.tls_ca_file and s.tls_cert_file and s.tls_key_file):
+            raise RuntimeError("rediss:// needs TLS_CA_FILE, TLS_CERT_FILE and TLS_KEY_FILE")
+        # The key exchange (X25519MLKEM768 only) and TLS 1.3 come from OPENSSL_CONF in the container.
+        return redis.Redis.from_url(
+            s.redis_url,
+            decode_responses=True,
+            ssl_ca_certs=s.tls_ca_file,
+            ssl_certfile=s.tls_cert_file,
+            ssl_keyfile=s.tls_key_file,
+            ssl_cert_reqs="required",
+            ssl_check_hostname=True,
+        )
+    return redis.Redis.from_url(s.redis_url, decode_responses=True)
 
 
 def publish(r: redis.Redis, stream: str, fields: dict[str, object]) -> str:

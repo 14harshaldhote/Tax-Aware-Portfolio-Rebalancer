@@ -26,6 +26,7 @@ The private key is never stored in Postgres, so this works the same on any datab
 | Where | Why | Change |
 | --- | --- | --- |
 | Browser to nginx | Sign-ins, holdings and tax data can be recorded now and decrypted later | ML-KEM + X25519 |
+| Inside the stack (API, quant engine, worker, Postgres, Redis) | The same data crosses these links, and they leave the machine once the database or Redis is a cloud service | ML-KEM key exchange and ML-DSA certificates, mutual |
 | Booked trades and approvals | A firm must prove for years who approved what, at what price | ML-DSA |
 | Yearly tax statement | An accountant relies on it without trusting the firm's server | ML-DSA |
 | Audit trail | Hash-chained already; a superuser could rebuild the chain, a signed checkpoint can't be rebuilt | ML-DSA |
@@ -79,6 +80,9 @@ Prometheus alert. `GET /api/v1/admin/integrity` checks everything at once, and r
 | Switch `record_required` off on a trade | Records already issued for the account are checked anyway; a deleted one leaves a gap |
 | Rebuild the hash-chained audit trail | The signed nightly checkpoint no longer matches |
 | Skip nginx and talk to Spring directly | Spring, the quant engine, Postgres and Redis have no published ports |
+| Listen on the network inside the stack | Every link there is TLS 1.3 with X25519MLKEM768 and ML-DSA certificates |
+| Pose as the quant engine, Postgres or Redis | Clients check the server's ML-DSA certificate against the internal authority and its host name |
+| Call the quant engine or queue a job in Redis from a container that shouldn't | Both require a client certificate from the internal authority; Redis has no plain port |
 | Take over the API server | **Not stopped:** whoever runs code there holds the key and can sign fakes. A separate signing service with its own key, limits and log reduces the damage (`RecordSigner` is the seam for it) |
 
 ## Backup plans
@@ -155,6 +159,40 @@ The certificate's own signature is still classical (ECDSA P-256): post-quantum c
 on certificate authorities and browsers, which don't issue or accept them yet. That only matters
 for an attacker who can break it **during** a connection, which a recording attacker can't.
 
+## Inside the stack
+
+Every link inside the Compose network is post-quantum on both counts: **X25519MLKEM768** agrees the
+key and **ML-DSA-65** certificates prove who is on each end. There is no fallback here, because
+every client and server is ours: TLS 1.3 and the hybrid group only.
+
+| Link | Server | Client checks | Server checks |
+| --- | --- | --- | --- |
+| API to quant engine | uvicorn (OpenSSL 3.5) | ML-DSA certificate, name `quant` | client certificate from the internal authority |
+| API, worker, seed job to Postgres 18 | Postgres, `ssl_groups=X25519MLKEM768`, `hostssl` only | ML-DSA certificate, name `postgres` (`verify-full`) | password (SCRAM) |
+| API, quant engine, worker to Redis | Redis, TLS port only | ML-DSA certificate, name `redis` | client certificate (Redis's only authentication here) |
+
+- **The authority:** `ops/pki/make-internal-certs.sh`, run once by the `pki` service, makes an
+  ML-DSA-65 certificate authority and one certificate per service in the `pki` volume. Each service
+  mounts only its own folder; the authority's key stays in `/pki/ca`. Certificates last a year and
+  are renewed on start when under 30 days are left.
+- **Java:** Java 21's own TLS has neither ML-KEM nor ML-DSA, so `pqtls/PqTls` builds a context on
+  Bouncy Castle's TLS provider and hands it to the three clients: the JDBC driver (through
+  `PostgresSocketFactory`, named in the JDBC URL), Lettuce for Redis, and the quant client. Nothing
+  is registered globally.
+- **Python and Redis:** OpenSSL 3.5 does both already; `ops/tls/openssl-internal.cnf` (via
+  `OPENSSL_CONF`) takes away everything but TLS 1.3 and the hybrid group.
+- **Two catches:** libpq's SCRAM channel binding needs a hash from the certificate's signature, and
+  ML-DSA has none, so Python clients set `channel_binding=disable` (the certificate is still checked
+  in full). Prometheus's Go TLS can't check ML-DSA certificates yet, so the quant engine serves its
+  metrics on a plain port (9100) inside the network.
+- **Left as it is:** nginx to the API is plain HTTP inside the network. Serving TLS from Spring with
+  ML-KEM would need Bouncy Castle inside Tomcat; until Java's own TLS supports ML-KEM, nginx and the
+  API should run side by side on one host (or in one pod).
+
+`ops/tls/check-quantum-safe-tls.sh` checks all of this against the running stack: each server
+negotiates X25519MLKEM768 with an ML-DSA certificate, and each refuses a plain connection, a
+classical-only client and a client without a certificate.
+
 ## Tests
 
 `SignedRecordsTests`, `SigningOutageTests` and `RecordCryptoTest` (22 tests) cover the plan:
@@ -171,6 +209,9 @@ for an attacker who can break it **during** a connection, which a recording atta
 - SLH-DSA works as the backup
 - Signing down: the trade is kept, the record waits, and is signed later only if nothing changed
 - All 134 tests that existed before still pass
+- `InternalTlsTest` (10 tests): mutual TLS with ML-KEM and ML-DSA connects; a server without the
+  hybrid group, a classical certificate, another authority's certificate, the wrong host name and a
+  client without a certificate are all refused; HTTP to the quant engine works over it
 
 ## The thinking behind it
 

@@ -79,6 +79,7 @@ This app does it automatically, and a person still approves every trade.
 | **Audit trail** | Every sign-in, proposal, approval and trade is recorded in a tamper-evident log |
 | **Signed records** | Trades, approvals, yearly tax statements and nightly audit checkpoints carry a quantum-safe ML-DSA signature. Anyone can download the public key and check a record offline; a record that no longer matches the database blocks the report and raises an alert |
 | **Quantum-safe HTTPS** | The browser connects over TLS with the hybrid ML-KEM + X25519 key exchange, so traffic recorded today can't be decrypted by a quantum computer later. Older browsers still connect. The API, quant engine, database and Redis aren't reachable from outside |
+| **Post-quantum links inside** | The API, the quant engine, the worker, Postgres and Redis talk only over TLS 1.3 with ML-KEM and certificates signed with ML-DSA by the stack's own authority. A service without a certificate can't call the engine or reach Redis |
 | **Client book** | Every household and its accounts on one page, with a switcher to jump to any account |
 | **Profile menu** | The signed-in user's name and role at the top right of every page, with sign-out one click away |
 | **User administration** | An admin assigns roles, switches sign-ins on or off and sees what each role may do |
@@ -92,13 +93,14 @@ This app does it automatically, and a person still approves every trade.
  nginx (the only way in)
         │
         ▼
- Spring Boot API (Java) ───── asks for the maths ────▶ Quant engine (Python)
+ Spring Boot API (Java) ─── mutual TLS, ML-KEM + ML-DSA ──▶ Quant engine (Python)
    owns lots, trades, approvals,                        risk model, harvest scan,
    tax rules and the audit trail;                       optimizer, backtest
    signs records with ML-DSA                                   │
         │                                                      ▼
         ▼                                       Redis (cache and a job queue)
- PostgreSQL (all records, signed records)
+ PostgreSQL 18 (all records, signed records)
+   every link inside: TLS 1.3, X25519MLKEM768, ML-DSA certificates
 ```
 
 1. **Prices and holdings** are stored in PostgreSQL: 50 large US stocks, the benchmark index, and

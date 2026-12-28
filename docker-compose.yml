@@ -1,15 +1,64 @@
 # One command brings up the whole system:  docker compose up --build
 # Postgres, Redis, Spring API (runs Flyway migrations), quant engine and worker, React dashboard, one-shot seed job.
+#
+# Every link inside the stack is post-quantum TLS: TLS 1.3, the X25519MLKEM768 key exchange only, and
+# ML-DSA-65 certificates from the stack's own authority (the pki service). The API, worker and seed
+# job show a certificate too (mutual TLS). See docs/signed-records.md, "Inside the stack".
+# channel_binding=disable: libpq's SCRAM channel binding hashes the server certificate with the hash
+# of its signature, and ML-DSA signatures have no separate hash. verify-full still checks the
+# certificate against the internal authority and the host name.
+x-internal-tls-python: &internal-tls-python
+  DATABASE_URL: postgresql+psycopg://rebalancer:rebalancer@postgres:5432/rebalancer?sslmode=verify-full&sslrootcert=/pki/ca.crt&channel_binding=disable
+  REDIS_URL: rediss://redis:6379/0
+  TLS_CA_FILE: /pki/ca.crt
+  TLS_CERT_FILE: /pki/tls.crt
+  TLS_KEY_FILE: /pki/tls.key
+  OPENSSL_CONF: /etc/rebalancer/openssl-internal.cnf
+
 services:
+  # Makes the internal certificate authority and one ML-DSA certificate per service, once, into the
+  # pki volume. Each service below mounts only its own folder of it.
+  pki:
+    build: ./quant
+    command: ["sh", "/ops/pki/make-internal-certs.sh"]
+    volumes:
+      - ./ops/pki:/ops/pki:ro
+      - pki:/pki
+    restart: "no"
+
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_DB: rebalancer
       POSTGRES_USER: rebalancer
       POSTGRES_PASSWORD: rebalancer
+    # TLS only from the network (pg_hba refuses plain host connections); the healthcheck uses the
+    # local socket. ssl_groups (new in Postgres 18) limits the key exchange to the hybrid.
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/var/lib/postgresql/tls/tls.crt
+      - -c
+      - ssl_key_file=/var/lib/postgresql/tls/tls.key
+      - -c
+      - ssl_ca_file=/var/lib/postgresql/tls/ca.crt
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_groups=X25519MLKEM768
+      - -c
+      - hba_file=/etc/rebalancer/pg_hba.conf
     # No published port: only services on the compose network reach the database.
     # docker-compose.dev.yml publishes it on 127.0.0.1 for local tools.
-    volumes: [pgdata:/var/lib/postgresql/data]
+    # Postgres 18 keeps its data under /var/lib/postgresql/18; the 16 volume (pgdata) is left alone.
+    volumes:
+      - pgdata18:/var/lib/postgresql
+      - ./ops/tls/pg_hba.conf:/etc/rebalancer/pg_hba.conf:ro
+      - { type: volume, source: pki, target: /var/lib/postgresql/tls, read_only: true, volume: { subpath: postgres } }
+    depends_on:
+      pki: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rebalancer -d rebalancer"]
       interval: 5s
@@ -20,9 +69,33 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]   # AOF so Redis Streams survive restarts
+    # AOF so Redis Streams survive restarts. TLS only (port 0 = no plain port), and every client must
+    # show a certificate from the internal authority: that is Redis's authentication here.
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --port
+      - "0"
+      - --tls-port
+      - "6379"
+      - --tls-cert-file
+      - /tls/tls.crt
+      - --tls-key-file
+      - /tls/tls.key
+      - --tls-ca-cert-file
+      - /tls/ca.crt
+      - --tls-auth-clients
+      - "yes"
+    environment:
+      OPENSSL_CONF: /etc/rebalancer/openssl-internal.cnf   # TLS 1.3 and X25519MLKEM768 only
+    volumes:
+      - ./ops/tls/openssl-internal.cnf:/etc/rebalancer/openssl-internal.cnf:ro
+      - { type: volume, source: pki, target: /tls, read_only: true, volume: { subpath: redis } }
+    depends_on:
+      pki: { condition: service_completed_successfully }
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "--tls", "--cert", "/tls/tls.crt", "--key", "/tls/tls.key", "--cacert", "/tls/ca.crt", "ping"]
       interval: 5s
       start_interval: 1s
       start_period: 30s
@@ -32,11 +105,16 @@ services:
   api:
     build: ./api
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rebalancer
+      # Postgres over post-quantum TLS: the driver uses our socket factory (Bouncy Castle TLS).
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/rebalancer?sslmode=verify-full&sslfactory=com.taxaware.rebalancer.pqtls.PostgresSocketFactory
       SPRING_DATASOURCE_USERNAME: rebalancer
       SPRING_DATASOURCE_PASSWORD: rebalancer
       SPRING_DATA_REDIS_HOST: redis
-      QUANT_BASE_URL: http://quant:8000
+      QUANT_BASE_URL: https://quant:8000
+      REBALANCER_INTERNAL_TLS_ENABLED: "true"
+      REBALANCER_INTERNAL_TLS_CA_FILE: /pki/ca.crt
+      REBALANCER_INTERNAL_TLS_CERT_FILE: /pki/tls.crt
+      REBALANCER_INTERNAL_TLS_KEY_FILE: /pki/tls.key
       JWT_SECRET: ${JWT_SECRET:-compose-demo-secret-change-me-0123456789}
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces   # spans to Jaeger
       # Signed records: with no SIGNING_PRIVATE_KEY a development key is made once and kept on the
@@ -45,7 +123,9 @@ services:
       SIGNING_CURRENT_KEY_ID: ${SIGNING_CURRENT_KEY_ID:-}
       SIGNING_PRIVATE_KEY: ${SIGNING_PRIVATE_KEY:-}
       SIGNING_KEY_REQUIRED: ${SIGNING_KEY_REQUIRED:-false}
-    volumes: [signing-dev:/var/lib/rebalancer/signing]
+    volumes:
+      - signing-dev:/var/lib/rebalancer/signing
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: api } }
     # No published port: nobody can skip nginx and its quantum-safe TLS to reach Spring directly.
     depends_on:
       postgres: { condition: service_healthy }
@@ -61,8 +141,17 @@ services:
   quant:
     build: ./quant
     environment:
-      DATABASE_URL: postgresql+psycopg://rebalancer:rebalancer@postgres:5432/rebalancer
-      REDIS_URL: redis://redis:6379/0
+      <<: *internal-tls-python
+      # uvicorn reads UVICORN_* settings: TLS on port 8000, and the caller must show a certificate
+      # from the internal authority (2 = CERT_REQUIRED). Prometheus scrapes plain :9100 instead.
+      UVICORN_SSL_CERTFILE: /pki/tls.crt
+      UVICORN_SSL_KEYFILE: /pki/tls.key
+      UVICORN_SSL_CA_CERTS: /pki/ca.crt
+      UVICORN_SSL_CERT_REQS: "2"
+      METRICS_PORT: "9100"
+    volumes:
+      - ./ops/tls/openssl-internal.cnf:/etc/rebalancer/openssl-internal.cnf:ro
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: quant } }
     # No published port: only the API calls the quant engine.
     depends_on:
       postgres: { condition: service_healthy }
@@ -72,9 +161,10 @@ services:
   quant-worker:
     build: ./quant
     command: ["python", "-m", "app.worker"]
-    environment:
-      DATABASE_URL: postgresql+psycopg://rebalancer:rebalancer@postgres:5432/rebalancer
-      REDIS_URL: redis://redis:6379/0
+    environment: *internal-tls-python
+    volumes:
+      - ./ops/tls/openssl-internal.cnf:/etc/rebalancer/openssl-internal.cnf:ro
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: worker } }
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -94,9 +184,10 @@ services:
   seed:
     build: ./quant
     command: ["python", "-m", "scripts.seed"]
-    environment:
-      DATABASE_URL: postgresql+psycopg://rebalancer:rebalancer@postgres:5432/rebalancer
-      REDIS_URL: redis://redis:6379/0
+    environment: *internal-tls-python
+    volumes:
+      - ./ops/tls/openssl-internal.cnf:/etc/rebalancer/openssl-internal.cnf:ro
+      - { type: volume, source: pki, target: /pki, read_only: true, volume: { subpath: worker } }
     depends_on:
       api: { condition: service_healthy }
     restart: "no"
@@ -128,5 +219,6 @@ services:
     ports: ["127.0.0.1:16686:16686"]   # UI; 4318 (OTLP over HTTP) stays inside the compose network
 
 volumes:
-  pgdata:
+  pgdata18:
   signing-dev:
+  pki:

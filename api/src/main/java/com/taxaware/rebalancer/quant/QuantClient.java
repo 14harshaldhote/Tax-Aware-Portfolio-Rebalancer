@@ -20,11 +20,18 @@ import com.taxaware.rebalancer.quant.QuantDtos.TrackingError;
 import com.taxaware.rebalancer.quant.QuantDtos.TrackingErrorRequest;
 import com.taxaware.rebalancer.quant.QuantDtos.TransitionPlan;
 import com.taxaware.rebalancer.quant.QuantDtos.TransitionRequest;
+import com.taxaware.rebalancer.pqtls.PqTls;
+import java.io.IOException;
+import java.net.HttpURLConnection;
 import java.time.Duration;
 import java.util.Map;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLSocketFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.ClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.stereotype.Component;
@@ -38,17 +45,47 @@ import org.springframework.web.client.RestClient;
 @Component
 public class QuantClient {
 
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
+
     private final RestClient http;
     private final QuantResilience resilience;
 
     @Autowired
     public QuantClient(RestClient.Builder builder, QuantJson json, QuantResilience resilience,
-                       @Value("${quant.base-url}") String baseUrl, @Value("${quant.timeout:30s}") Duration timeout) {
+                       @Value("${quant.base-url}") String baseUrl, @Value("${quant.timeout:30s}") Duration timeout,
+                       ObjectProvider<PqTls> internalTls) {
         this.resilience = resilience;
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout((int) Duration.ofSeconds(3).toMillis());
-        factory.setReadTimeout((int) timeout.toMillis());
+        ClientHttpRequestFactory factory = requestFactory(internalTls.getIfAvailable(), baseUrl, timeout);
         this.http = snakeCase(builder, json.mapper()).baseUrl(baseUrl).requestFactory(factory).build();
+    }
+
+    /**
+     * With internal TLS on, every call goes over mutual TLS with ML-KEM and ML-DSA certificates, and
+     * a plain http:// address is refused at start-up rather than silently used.
+     */
+    public static ClientHttpRequestFactory requestFactory(PqTls tls, String baseUrl, Duration readTimeout) {
+        SimpleClientHttpRequestFactory factory;
+        if (tls == null) {
+            factory = new SimpleClientHttpRequestFactory();
+        } else {
+            if (!baseUrl.startsWith("https://")) {
+                throw new IllegalStateException(
+                        "Internal TLS is on, so quant.base-url must be https:// (is " + baseUrl + ")");
+            }
+            SSLSocketFactory sockets = tls.layeredSocketFactory();
+            factory = new SimpleClientHttpRequestFactory() {
+                @Override
+                protected void prepareConnection(HttpURLConnection connection, String httpMethod) throws IOException {
+                    super.prepareConnection(connection, httpMethod);
+                    if (connection instanceof HttpsURLConnection https) {
+                        https.setSSLSocketFactory(sockets);
+                    }
+                }
+            };
+        }
+        factory.setConnectTimeout((int) CONNECT_TIMEOUT.toMillis());
+        factory.setReadTimeout((int) readTimeout.toMillis());
+        return factory;
     }
 
     /** Python speaks snake_case JSON; convert at this boundary only. */

@@ -77,6 +77,7 @@ signed within a minute of signing coming back, as long as the facts haven't chan
 | Database password | `SPRING_DATASOURCE_PASSWORD`, `DATABASE_URL` | Standard |
 | Record signing key (ML-DSA-65) | `SIGNING_CURRENT_KEY_ID`, `SIGNING_PRIVATE_KEY`, public keys under `REBALANCER_SIGNING_KEYS_<ID>_*` | Make `k2` with `RecordTool keygen`, list its public key, switch the current id, and keep `k1`'s public key so old records verify. If a key leaks, do the same at once and review records signed since. See [signed-records.md](signed-records.md) |
 | TLS certificate | mounted at `/etc/nginx/tls` in the web container | Replace the files and restart `web`. Without them a self-signed one is made |
+| Internal certificates (ML-DSA-65) | the `pki` volume, made by the `pki` service | Each start renews any that expire within 30 days (they last a year). To replace the authority itself, remove the volume (`docker volume rm <project>_pki`) and start again: every certificate is reissued |
 
 The defaults in `application.yml` are for local use only.
 
