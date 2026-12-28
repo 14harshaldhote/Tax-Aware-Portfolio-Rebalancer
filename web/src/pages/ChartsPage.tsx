@@ -348,7 +348,7 @@ function MonteCarloFan({ p }: { p: Prepared }) {
   }, [p])
   return (
     <ChartCard title="Next 12 months, 2,000 simulated paths" question="A range of outcomes drawn from the account's own past days, not a forecast. The shaded areas hold the middle half and 90% of paths." id="mc">
-      <Plot data={data} layout={{ xaxis: { title: { text: 'Trading days from today' } }, yaxis: { tickprefix: '$', tickformat: ',.0s' }, hovermode: 'x', margin: { t: 28 } }} height={300} label="Fan chart of simulated account values over the next year" />
+      <Plot data={data} layout={{ xaxis: { title: { text: 'Trading days from today' } }, yaxis: { tickprefix: '$', tickformat: ',.3s' }, hovermode: 'x', margin: { t: 28 } }} height={300} label="Fan chart of simulated account values over the next year" />
     </ChartCard>
   )
 }
