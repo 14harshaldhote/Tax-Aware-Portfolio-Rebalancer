@@ -24,7 +24,7 @@ jobs:
     env:
       PUBLISH: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true' }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Build the images
         run: docker compose --profile backup build api quant web backup
       - name: SBOMs (SPDX, Syft) and manifest
